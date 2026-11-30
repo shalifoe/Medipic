@@ -1,6 +1,6 @@
 /**
- * @license
- * SPDX-License-Identifier: Apache-2.0
+- @license
+- SPDX-License-Identifier: Apache-2.0
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -8,7 +8,9 @@ import { EditTimeModal } from './components/EditTimeModal';
 import { LibraryView } from './components/LibraryView';
 import { ScannerView } from './components/ScannerView';
 import { TimersView } from './components/TimersView';
+import { VoiceSettingsBar } from './components/VoiceSettingsBar';
 import { MEDICINE_DATABASE } from './data/medicines';
+import { useSpeech } from './hooks/useSpeech';
 import type { ActiveMedTimer, IntakeLogEntry, ToastState, WorkspaceSection } from './types';
 import { playAlarmChime } from './utils/prescriptionUtils';
 
@@ -66,6 +68,7 @@ export default function App() {
     referenceMs: number | null;
   } | null>(null);
 
+  const speech = useSpeech();
   const chimeIntervalRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -155,11 +158,15 @@ export default function App() {
     setToast(null);
   }, []);
 
-  const switchSection = useCallback((section: WorkspaceSection) => {
-    setActiveSection(section);
-    setDrawerOpen(false);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, []);
+  const switchSection = useCallback(
+    (section: WorkspaceSection) => {
+      speech.stop();
+      setActiveSection(section);
+      setDrawerOpen(false);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    [speech]
+  );
 
   const handleAddMedication = useCallback(
     (
@@ -399,7 +406,7 @@ export default function App() {
             <div>
               <div className="flex items-center gap-2 flex-wrap">
                 <h1 className="text-lg sm:text-xl font-bold tracking-tight text-slate-50">
-                  Rx &amp; Medicine Scanner
+                  Rx & Medicine Scanner
                 </h1>
                 <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
                   {SECTION_LABELS[activeSection]}
@@ -431,7 +438,10 @@ export default function App() {
       {/* Single Left-Side Toggle Button (|||) */}
       <button
         type="button"
-        onClick={() => setDrawerOpen(true)}
+        onClick={() => {
+          speech.stop();
+          setDrawerOpen(true);
+        }}
         aria-label="Open Navigation Menu"
         aria-expanded={drawerOpen}
         className="fixed left-3 top-3.5 z-40 w-10 h-10 rounded-xl bg-[#1e293b] hover:bg-slate-700 text-emerald-400 border border-[#334155] shadow-xl flex items-center justify-center transition cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-400"
@@ -630,7 +640,26 @@ export default function App() {
       )}
 
       {/* Main Workspace */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-8">
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+        <VoiceSettingsBar
+          supported={speech.supported}
+          autoRead={speech.autoRead}
+          onChangeAutoRead={speech.setAutoRead}
+          voiceURI={speech.voiceURI}
+          onChangeVoiceURI={speech.setVoiceURI}
+          rate={speech.rate}
+          onChangeRate={speech.setRate}
+          voices={speech.voices}
+          activeId={speech.activeId}
+          onTestVoice={() =>
+            speech.speak(
+              'Hello. This is how Rx and Medicine Scanner reads your medication results.',
+              'voice-test'
+            )
+          }
+          onStop={speech.stop}
+        />
+
         {activeSection === 'scanner' && (
           <ScannerView
             activeTimerCount={myMeds.length}
@@ -638,6 +667,7 @@ export default function App() {
             onShowToast={showToast}
             onHideToast={hideToast}
             onOpenTimers={() => switchSection('timers')}
+            speech={speech}
           />
         )}
 
@@ -661,6 +691,7 @@ export default function App() {
         {activeSection === 'library' && (
           <LibraryView
             onAddToTimers={(med) => handleAddMedication(med, { openTimers: true })}
+            speech={speech}
           />
         )}
       </main>

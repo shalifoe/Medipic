@@ -1,5 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { MEDICINE_DATABASE } from '../data/medicines';
+import { SPEECH_DISCLAIMER, useSpeech } from '../hooks/useSpeech';
+import type { MedicineDbItem } from '../types';
 
 interface LibraryViewProps {
   onAddToTimers: (medInput: {
@@ -9,9 +11,23 @@ interface LibraryViewProps {
     description: string;
     intervalHours: number;
   }) => void;
+  speech: ReturnType<typeof useSpeech>;
 }
 
-export const LibraryView: React.FC<LibraryViewProps> = ({ onAddToTimers }) => {
+function buildLibraryItemSpeechText(item: MedicineDbItem): string {
+  return [
+    `${item.generic} ${item.strength}.`,
+    `Category: ${item.category}.`,
+    `Brands: ${item.brands}.`,
+    `Schedule note: ${item.defaultNote}. Tablets: ${item.defaultTablets}.`,
+    `Description: ${item.description}.`,
+    `How it works: ${item.howItWorks}.`,
+    `Examples and dosage forms: ${item.examples}.`,
+    SPEECH_DISCLAIMER,
+  ].join(' ');
+}
+
+export const LibraryView: React.FC<LibraryViewProps> = ({ onAddToTimers, speech }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
@@ -38,13 +54,20 @@ export const LibraryView: React.FC<LibraryViewProps> = ({ onAddToTimers }) => {
     });
   }, [searchQuery, selectedCategory]);
 
-  const toggleExpand = (id: string) => {
+  const toggleExpand = (item: MedicineDbItem) => {
+    const btnId = `lib-${item.id}`;
     setExpandedIds((prev) => {
       const next = new Set(prev);
-      if (next.has(id)) {
-        next.delete(id);
+      if (next.has(item.id)) {
+        next.delete(item.id);
+        if (speech.activeId === btnId) {
+          speech.stop();
+        }
       } else {
-        next.add(id);
+        next.add(item.id);
+        if (speech.supported && speech.autoRead) {
+          speech.speak(buildLibraryItemSpeechText(item), btnId);
+        }
       }
       return next;
     });
@@ -57,7 +80,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({ onAddToTimers }) => {
           <div>
             <div className="flex items-center gap-2.5 flex-wrap">
               <h2 className="text-base sm:text-lg font-bold text-slate-50">
-                Medicine Library &amp; Database
+                Medicine Library & Database
               </h2>
               <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-sky-500/15 text-sky-300 border border-sky-500/30">
                 {filtered.length} of {MEDICINE_DATABASE.length} Medicines
@@ -65,7 +88,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({ onAddToTimers }) => {
             </div>
             <p className="text-xs text-slate-400 mt-1">
               Click any medicine below to expand a dropdown with full details, how it works inside
-              your body, and real-world brand &amp; dosage examples.
+              your body, and real-world brand & dosage examples.
             </p>
           </div>
         </div>
@@ -131,6 +154,9 @@ export const LibraryView: React.FC<LibraryViewProps> = ({ onAddToTimers }) => {
           ) : (
             filtered.map((item) => {
               const isOpen = expandedIds.has(item.id);
+              const btnId = `lib-${item.id}`;
+              const isSpeakingThis = speech.activeId === btnId;
+
               return (
                 <div
                   key={item.id}
@@ -142,7 +168,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({ onAddToTimers }) => {
                 >
                   <button
                     type="button"
-                    onClick={() => toggleExpand(item.id)}
+                    onClick={() => toggleExpand(item)}
                     aria-expanded={isOpen}
                     className="w-full px-4 py-3.5 text-left flex items-center justify-between gap-3 hover:bg-slate-800/60 transition cursor-pointer"
                   >
@@ -188,7 +214,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({ onAddToTimers }) => {
                       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                         <div className="rounded-xl bg-[#111827] border border-[#334155] p-3 space-y-1">
                           <p className="font-bold uppercase tracking-wider text-[10px] text-emerald-300">
-                            Medicine Details &amp; Schedule
+                            Medicine Details & Schedule
                           </p>
                           <p className="text-slate-200 leading-relaxed">{item.description}</p>
                           <p className="text-amber-200 font-medium pt-1">
@@ -206,13 +232,26 @@ export const LibraryView: React.FC<LibraryViewProps> = ({ onAddToTimers }) => {
 
                         <div className="rounded-xl bg-[#111827] border border-[#334155] p-3 space-y-1">
                           <p className="font-bold uppercase tracking-wider text-[10px] text-amber-300">
-                            Examples &amp; Dosage Forms
+                            Examples & Dosage Forms
                           </p>
                           <p className="text-slate-200 leading-relaxed">{item.examples}</p>
                         </div>
                       </div>
 
-                      <div className="flex items-center justify-end pt-1">
+                      <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                        {speech.supported && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              speech.speak(buildLibraryItemSpeechText(item), btnId);
+                            }}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#1e293b] hover:bg-slate-700 text-sky-300 font-semibold text-xs border border-[#334155] transition cursor-pointer"
+                          >
+                            <span>{isSpeakingThis ? 'Stop' : 'Listen'}</span>
+                          </button>
+                        )}
+
                         <button
                           type="button"
                           onClick={(e) => {

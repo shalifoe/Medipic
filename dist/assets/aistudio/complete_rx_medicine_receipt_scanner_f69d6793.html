@@ -1,0 +1,2978 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <!-- Viewport configuration for mobile-first responsiveness -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta charset="UTF-8" />
+  <meta name="theme-color" content="#0b1120" />
+  <title>Rx &amp; Medicine Receipt Scanner — Dark Mode + Dose Alarms</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Google Font: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <style>
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #0b1120;
+      color: #f8fafc;
+    }
+
+    /* Dark checkerboard framing for image preview */
+    .canvas-stage {
+      background-image:
+        linear-gradient(45deg, rgba(51, 65, 85, 0.25) 25%, transparent 25%),
+        linear-gradient(-45deg, rgba(51, 65, 85, 0.25) 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, rgba(51, 65, 85, 0.25) 75%),
+        linear-gradient(-45deg, transparent 75%, rgba(51, 65, 85, 0.25) 75%);
+      background-size: 16px 16px;
+      background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+    }
+
+    @keyframes pulse-scan {
+      0%, 100% { transform: translateY(0%); opacity: 0.75; }
+      50% { transform: translateY(100%); opacity: 1; }
+    }
+    .scan-beam {
+      animation: pulse-scan 1.8s ease-in-out infinite;
+    }
+
+    @keyframes ring-glow {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.45); }
+      50% { box-shadow: 0 0 0 10px rgba(245, 158, 11, 0); }
+    }
+    .alarm-ringing-card {
+      animation: ring-glow 1.6s infinite;
+    }
+
+    /* Smooth chevron rotation for Library accordion items */
+    .accordion-chevron {
+      transition: transform 0.2s ease;
+    }
+    .accordion-open .accordion-chevron {
+      transform: rotate(180deg);
+    }
+
+    /* Custom subtle dark scrollbars */
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #0b1120;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #334155;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #475569;
+    }
+  </style>
+</head>
+<body class="bg-[#0b1120] text-[#f8fafc] min-h-screen antialiased selection:bg-emerald-500/30 selection:text-emerald-200">
+
+  <!-- Sticky Active Alarm Banner (Appears whenever any medication alarm is ringing/waiting) -->
+  <div id="globalAlarmBanner" class="hidden sticky top-0 z-50 bg-gradient-to-r from-amber-600 via-amber-500 to-orange-500 text-slate-950 border-b border-amber-300 shadow-lg">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <span class="w-9 h-9 rounded-xl bg-slate-950/15 flex items-center justify-center animate-bounce shrink-0">
+          <svg class="w-5 h-5 text-slate-950" fill="none" stroke="currentColor" stroke-width="2.3" viewBox="0 0 24 24" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
+          </svg>
+        </span>
+        <div>
+          <p id="globalAlarmTitle" class="text-sm sm:text-base font-extrabold tracking-tight">
+            Time to take your medicine!
+          </p>
+          <p id="globalAlarmSubtitle" class="text-xs font-semibold text-slate-900/90">
+            Timer is paused until you confirm you finished drinking it.
+          </p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 flex-wrap">
+        <button type="button" id="globalMuteAlarmBtn" class="px-3 py-2 rounded-xl bg-slate-950/15 hover:bg-slate-950/25 text-slate-950 text-xs font-bold transition cursor-pointer">
+          Silence Chime
+        </button>
+        <button type="button" id="globalFinishDrinkingBtn" class="px-4 py-2 rounded-xl bg-slate-950 hover:bg-slate-900 text-amber-300 text-xs sm:text-sm font-extrabold shadow-md transition cursor-pointer">
+          ✓ I Finished Taking It
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Top App Bar -->
+  <header class="sticky top-0 z-30 bg-[#111827]/95 backdrop-blur border-b border-[#334155]">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3 pl-11 sm:pl-12">
+        <div class="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-400 flex items-center justify-center shadow-sm shrink-0">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-3-3v6m-7 4h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
+          </svg>
+        </div>
+        <div>
+          <div class="flex items-center gap-2 flex-wrap">
+            <h1 class="text-lg sm:text-xl font-bold tracking-tight text-slate-50">
+              Rx &amp; Medicine Scanner
+            </h1>
+            <span id="currentSectionPill" class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+              Prescription Scanner
+            </span>
+          </div>
+          <p class="text-xs text-slate-400">
+            Automatic cursive Rx reader • Wait-until-taken timers • Searchable medicine library
+          </p>
+        </div>
+      </div>
+
+      <!-- Connectivity Badge -->
+      <div class="flex items-center gap-2">
+        <span id="networkBadge" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-emerald-500/10 text-emerald-300 border border-emerald-500/30">
+          <span id="networkDot" class="w-2 h-2 rounded-full bg-emerald-400"></span>
+          <span id="networkLabel">Online</span>
+        </span>
+      </div>
+    </div>
+  </header>
+
+  <!-- Single Left-Side Toggle Button (3 Vertical Lines |||) -->
+  <button
+    type="button"
+    id="leftNavToggleBtn"
+    aria-label="Open Navigation Menu"
+    aria-expanded="false"
+    class="fixed left-3 top-3.5 z-40 w-10 h-10 rounded-xl bg-[#1e293b] hover:bg-slate-700 text-emerald-400 border border-[#334155] shadow-xl flex items-center justify-center transition cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-400"
+  >
+    <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true">
+      <line x1="6" y1="4" x2="6" y2="20" />
+      <line x1="12" y1="4" x2="12" y2="20" />
+      <line x1="18" y1="4" x2="18" y2="20" />
+    </svg>
+  </button>
+
+  <!-- Slide-Out Left Navigation Drawer & Backdrop -->
+  <div id="leftNavBackdrop" class="hidden fixed inset-0 z-40 bg-slate-950/75 backdrop-blur-xs transition-opacity"></div>
+
+  <aside
+    id="leftNavDrawer"
+    aria-label="Section Navigation"
+    class="fixed top-0 left-0 bottom-0 z-50 w-72 max-w-[82vw] bg-[#111827] border-r border-[#334155] shadow-2xl transform -translate-x-full transition-transform duration-200 ease-out flex flex-col justify-between p-4"
+  >
+    <div class="space-y-5">
+      <div class="flex items-center justify-between border-b border-[#334155] pb-3.5">
+        <div class="flex items-center gap-2.5">
+          <span class="w-8 h-8 rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-emerald-400 flex items-center justify-center">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true">
+              <line x1="6" y1="4" x2="6" y2="20" />
+              <line x1="12" y1="4" x2="12" y2="20" />
+              <line x1="18" y1="4" x2="18" y2="20" />
+            </svg>
+          </span>
+          <div>
+            <p class="text-sm font-bold text-slate-50">Navigation</p>
+            <p class="text-[11px] text-slate-400">Switch workspace section</p>
+          </div>
+        </div>
+        <button type="button" id="closeLeftNavBtn" class="px-2.5 py-1.5 rounded-lg bg-[#1e293b] hover:bg-slate-700 text-slate-300 text-xs font-bold cursor-pointer">
+          ✕
+        </button>
+      </div>
+
+      <nav class="space-y-2">
+        <button
+          type="button"
+          data-nav-target="scanner"
+          class="nav-section-btn w-full flex items-center justify-between gap-3 px-3.5 py-3 rounded-xl text-left text-sm font-bold transition cursor-pointer bg-emerald-500/15 text-emerald-300 border border-emerald-500/40"
+        >
+          <span class="flex items-center gap-2.5">
+            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+              <path stroke-linecap="round" stroke-linejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
+            </svg>
+            <span>Prescription Scanner</span>
+          </span>
+          <span class="text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-full bg-slate-900/80 text-slate-300">Main</span>
+        </button>
+
+        <button
+          type="button"
+          data-nav-target="timers"
+          class="nav-section-btn w-full flex items-center justify-between gap-3 px-3.5 py-3 rounded-xl text-left text-sm font-semibold transition cursor-pointer bg-[#1e293b]/60 hover:bg-[#1e293b] text-slate-200 border border-transparent"
+        >
+          <span class="flex items-center gap-2.5">
+            <svg class="w-4 h-4 text-amber-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+            <span>My Medicine Timers</span>
+          </span>
+          <span id="drawerTimerCount" class="text-xs font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30">0</span>
+        </button>
+
+        <button
+          type="button"
+          data-nav-target="library"
+          class="nav-section-btn w-full flex items-center justify-between gap-3 px-3.5 py-3 rounded-xl text-left text-sm font-semibold transition cursor-pointer bg-[#1e293b]/60 hover:bg-[#1e293b] text-slate-200 border border-transparent"
+        >
+          <span class="flex items-center gap-2.5">
+            <svg class="w-4 h-4 text-sky-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
+            </svg>
+            <span>Medicine Library</span>
+          </span>
+          <span id="drawerLibraryCount" class="text-xs font-bold px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-300 border border-sky-500/30">32</span>
+        </button>
+      </nav>
+    </div>
+
+    <div class="rounded-xl bg-[#0b1120] border border-[#334155] p-3 text-[11px] text-slate-400 space-y-1">
+      <p class="font-semibold text-slate-300">How It Works</p>
+      <p>1. Scan a prescription in <strong class="text-emerald-300">Prescription Scanner</strong>.</p>
+      <p>2. Tap <strong class="text-emerald-300">+</strong> or <strong class="text-emerald-300">Add all to timers</strong> only when ready.</p>
+    </div>
+  </aside>
+
+  <!-- Inline Status / Notification Banner -->
+  <div id="toastBanner" class="max-w-7xl mx-auto px-4 sm:px-6 pt-4 hidden">
+    <div id="toastCard" class="rounded-xl px-4 py-3 text-sm font-medium flex items-center justify-between gap-3 border shadow-md">
+      <span id="toastMessage"></span>
+      <button type="button" id="toastCloseBtn" class="text-xs uppercase tracking-wider font-semibold opacity-75 hover:opacity-100 px-2 py-1 rounded-lg cursor-pointer">
+        Dismiss
+      </button>
+    </div>
+  </div>
+
+  <!-- Main Workspace -->
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-8">
+
+    <!-- ===================================================================== -->
+    <!-- VIEW 1: PRESCRIPTION SCANNER (MAIN SECTION)                           -->
+    <!-- ===================================================================== -->
+    <div id="sectionScannerView" class="space-y-6">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <!-- Left Column: One-Tap Capture & Live Pipeline Status (5 cols) -->
+        <section class="lg:col-span-5 bg-[#111827] rounded-2xl border border-[#334155] shadow-lg p-4 sm:p-5 space-y-5">
+          <div class="flex items-center justify-between">
+            <div>
+              <h2 class="text-base font-bold text-slate-50">1. Snap or Upload Prescription</h2>
+              <p class="text-xs text-slate-400">Upload a photo or snap with camera — your photo stays visible on the right</p>
+            </div>
+            <button type="button" id="scanAnotherBtn" class="hidden px-3 py-1.5 rounded-lg bg-[#1e293b] hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-[#334155] transition cursor-pointer">
+              Clear Photo
+            </button>
+          </div>
+
+          <!-- Primary Action Buttons -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <button type="button" id="toggleCameraBtn" class="w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-slate-950 font-bold text-sm transition shadow-sm cursor-pointer">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
+              </svg>
+              <span id="toggleCameraLabel">Snap with Camera</span>
+            </button>
+
+            <label for="fileInput" class="w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-[#1e293b] hover:bg-slate-700 text-slate-100 font-semibold text-sm transition border border-[#334155] cursor-pointer">
+              <svg class="w-4 h-4 text-sky-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+              </svg>
+              <span>Upload Photo</span>
+            </label>
+            <input id="fileInput" type="file" accept="image/*" class="sr-only" />
+          </div>
+
+          <!-- Live Camera Stream Viewport -->
+          <div id="cameraPanel" class="hidden rounded-xl overflow-hidden border border-[#334155] bg-slate-950 space-y-2.5 p-2.5">
+            <div class="relative rounded-lg overflow-hidden bg-black aspect-[4/3] flex items-center justify-center">
+              <video id="cameraVideo" playsinline autoplay muted class="w-full h-full object-cover"></video>
+              <div class="pointer-events-none absolute inset-4 border-2 border-dashed border-emerald-400/70 rounded-lg flex items-end justify-center p-2">
+                <span class="bg-slate-950/85 text-emerald-300 text-[11px] px-2.5 py-0.5 rounded-full">
+                  Hold steady over prescription — auto-reads on capture
+                </span>
+              </div>
+            </div>
+            <div class="flex items-center justify-between gap-2">
+              <button type="button" id="capturePhotoBtn" class="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm transition cursor-pointer">
+                Capture &amp; Auto-Read
+              </button>
+              <button type="button" id="closeCameraBtn" class="px-3.5 py-2.5 rounded-lg bg-[#1e293b] hover:bg-slate-700 text-slate-200 text-sm font-medium transition cursor-pointer">
+                Cancel
+              </button>
+            </div>
+          </div>
+
+          <!-- Instant Handwritten Sample Test Button -->
+          <div class="pt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[#334155]/70">
+            <span class="text-xs text-slate-400">Testing the scanner?</span>
+            <button type="button" id="loadSampleRxBtn" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 text-xs font-semibold border border-sky-500/30 transition cursor-pointer">
+              Test with Sample Prescription
+            </button>
+          </div>
+
+          <!-- Automated 3-Step Pipeline Tracker -->
+          <div class="rounded-xl bg-[#1e293b]/70 border border-[#334155] p-3.5 space-y-3">
+            <div class="flex items-center justify-between">
+              <h3 class="text-xs font-bold uppercase tracking-wider text-slate-300">
+                Automated Reading Pipeline
+              </h3>
+              <span id="pipelineOverallBadge" class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-[#334155]">
+                Waiting for image
+              </span>
+            </div>
+
+            <div class="space-y-2.5 text-xs">
+              <div class="flex items-start gap-2.5">
+                <span id="step1Icon" class="mt-0.5 w-4 h-4 rounded-full bg-slate-800 text-slate-400 border border-[#334155] flex items-center justify-center text-[10px] font-bold shrink-0">1</span>
+                <div class="flex-1">
+                  <p id="step1Title" class="font-semibold text-slate-200">Keep Photo Visible &amp; Enhance Contrast</p>
+                  <p id="step1Desc" class="text-slate-400 text-[11px]">Displays your prescription clearly while preparing a high-contrast OCR copy</p>
+                </div>
+              </div>
+
+              <div class="flex items-start gap-2.5">
+                <span id="step2Icon" class="mt-0.5 w-4 h-4 rounded-full bg-slate-800 text-slate-400 border border-[#334155] flex items-center justify-center text-[10px] font-bold shrink-0">2</span>
+                <div class="flex-1">
+                  <p id="step2Title" class="font-semibold text-slate-200">Cursive Vision OCR &amp; Rx Lexicon Decode</p>
+                  <p id="step2Desc" class="text-slate-400 text-[11px]">Reads doctor handwriting, tablet counts &amp; dosage notes</p>
+                </div>
+              </div>
+
+              <div class="flex items-start gap-2.5">
+                <span id="step3Icon" class="mt-0.5 w-4 h-4 rounded-full bg-slate-800 text-slate-400 border border-[#334155] flex items-center justify-center text-[10px] font-bold shrink-0">3</span>
+                <div class="flex-1">
+                  <p id="step3Title" class="font-semibold text-slate-200">Medicines Listed Below Photo</p>
+                  <p id="step3Desc" class="text-slate-400 text-[11px]">Shows Name, How Many Tablets, Note &amp; Description with + timer buttons</p>
+                </div>
+              </div>
+            </div>
+
+            <div class="w-full bg-slate-800 rounded-full h-2 overflow-hidden">
+              <div id="ocrProgressBar" class="bg-emerald-500 h-full rounded-full transition-all duration-300" style="width: 0%;"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Right Column: Persistent Uploaded Photo Preview + Bottom-Right "Add all to timers" (7 cols) -->
+        <section class="lg:col-span-7 bg-[#111827] rounded-2xl border border-[#334155] shadow-lg p-4 sm:p-5 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-base font-bold text-slate-50">2. Uploaded Prescription Photo</h2>
+              <p id="imageDimsLabel" class="text-xs text-slate-400">Your uploaded photo remains visible here while medicines load below</p>
+            </div>
+
+            <div class="inline-flex rounded-xl bg-[#1e293b] p-1 border border-[#334155]" role="group" aria-label="Image view toggle">
+              <button type="button" id="viewOriginalBtn" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 transition cursor-pointer">
+                Original Photo
+              </button>
+              <button type="button" id="viewEnhancedBtn" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-slate-200 transition cursor-pointer">
+                OCR Enhanced
+              </button>
+            </div>
+          </div>
+
+          <!-- Photo Container with Bottom-Right "Add all to timers" Overlay Button -->
+          <div id="previewContainer" class="canvas-stage rounded-xl border border-[#334155] overflow-hidden min-h-[300px] sm:min-h-[380px] max-h-[540px] flex items-center justify-center relative bg-[#0b1120]">
+            <img id="uploadedPhotoPreview" alt="Uploaded prescription receipt" class="hidden max-w-full max-h-[520px] w-auto h-auto object-contain block mx-auto select-none" />
+            <canvas id="previewCanvas" class="hidden max-w-full max-h-[520px] w-auto h-auto object-contain block mx-auto"></canvas>
+
+            <button
+              type="button"
+              id="photoAddAllToTimersBtn"
+              class="hidden absolute bottom-3.5 right-3.5 z-20 inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:bg-emerald-600 text-slate-950 font-extrabold text-xs sm:text-sm shadow-xl shadow-slate-950/70 border border-emerald-300 transition cursor-pointer"
+            >
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
+              </svg>
+              <span>Add all to timers</span>
+            </button>
+
+            <div id="scanningOverlay" class="hidden pointer-events-none absolute inset-0 z-10 bg-slate-950/45 backdrop-blur-[1px] flex flex-col items-center justify-center">
+              <div class="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-transparent via-emerald-400 to-transparent shadow-[0_0_16px_#10b981] scan-beam"></div>
+              <div class="bg-[#111827]/95 text-slate-50 px-4 py-2.5 rounded-xl border border-emerald-500/40 shadow-xl flex items-center gap-2.5 text-xs font-semibold">
+                <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping"></span>
+                <span id="scanningOverlayText">Reading handwritten prescription...</span>
+              </div>
+            </div>
+
+            <div id="emptyStateOverlay" class="text-center p-6 space-y-2.5 max-w-sm">
+              <div class="w-12 h-12 rounded-2xl bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 flex items-center justify-center mx-auto">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                </svg>
+              </div>
+              <p class="text-sm font-semibold text-slate-200">Upload or snap a prescription photo</p>
+              <p class="text-xs text-slate-400">
+                Your photo will stay visible right here while all detected medicines appear immediately below it.
+              </p>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400 pt-1">
+            <span>Medical Safety Notice: Always verify tablet counts &amp; instructions with a licensed pharmacist.</span>
+            <span id="engineUsedLabel" class="font-medium text-emerald-400"></span>
+          </div>
+        </section>
+      </div>
+
+      <!-- Scanned Medications Section Directly Below the Photo -->
+      <section class="bg-[#111827] rounded-2xl border border-[#334155] shadow-lg p-4 sm:p-6 space-y-5">
+        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-[#334155] pb-4">
+          <div>
+            <div class="flex items-center gap-2.5 flex-wrap">
+              <h2 class="text-base sm:text-lg font-bold text-slate-50">
+                3. Medicines Found in Prescription
+              </h2>
+              <span id="scannedMedsCountBadge" class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                0 Found
+              </span>
+            </div>
+            <p class="text-xs text-slate-400 mt-1">
+              Tap the <strong class="text-emerald-300">+</strong> button on any medicine to add it to your timers, or tap <strong class="text-emerald-300">Add all to timers</strong> on the top-right.
+            </p>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              id="headerAddAllToTimersBtn"
+              class="hidden inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold shadow-sm transition cursor-pointer"
+            >
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.6" viewBox="0 0 24 24" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
+              </svg>
+              <span>Add all to timers</span>
+            </button>
+
+            <button type="button" id="goToTimersQuickBtn" class="px-3.5 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 text-xs font-bold border border-amber-500/30 transition cursor-pointer">
+              Open My Timers (<span id="scannerBannerTimerCount">0</span>) →
+            </button>
+          </div>
+        </div>
+
+        <div id="scannedMedsContainer" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div class="md:col-span-2 lg:col-span-3 rounded-xl border border-dashed border-[#334155] bg-[#0b1120]/60 p-8 text-center space-y-1.5">
+            <p class="text-sm font-semibold text-slate-200">No scanned medicines yet</p>
+            <p class="text-xs text-slate-400">
+              Upload a prescription photo or click <strong class="text-sky-300">"Test with Sample Prescription"</strong> above to see every medicine listed here with its tablet count, note, and description.
+            </p>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- VIEW 2: MY MEDICINE TIMERS (DEDICATED TIMER & ALARM SECTION)          -->
+    <!-- ===================================================================== -->
+    <div id="sectionTimersView" class="hidden space-y-6">
+      <section class="bg-[#111827] rounded-2xl border border-[#334155] shadow-lg p-4 sm:p-6 space-y-5">
+        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-[#334155] pb-4">
+          <div>
+            <div class="flex items-center gap-2.5 flex-wrap">
+              <h2 class="text-base sm:text-lg font-bold text-slate-50">
+                My Medicine Timers &amp; Alarms
+              </h2>
+              <span id="activeMedsCountBadge" class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                0 Active
+              </span>
+            </div>
+            <p class="text-xs text-slate-400 mt-1">
+              When an alarm goes off, <strong class="text-amber-300 font-semibold">the next countdown waits until you click "I Finished Taking It"</strong>. Drank it late? Click <strong class="text-sky-300 font-semibold">Edit Time Taken</strong>.
+            </p>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" id="toggleManualAddPanelBtn" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-slate-950 text-xs font-extrabold transition cursor-pointer shadow-sm">
+              <span>+ Add Medicine</span>
+            </button>
+            <button type="button" id="clearAllMedsBtn" class="px-3 py-2 rounded-xl bg-[#1e293b] hover:bg-rose-950/60 text-slate-300 hover:text-rose-300 text-xs font-semibold border border-[#334155] transition cursor-pointer">
+              Clear All
+            </button>
+          </div>
+        </div>
+
+        <!-- Inline Manual Add Medicine Form with Autocomplete Suggestions Dropdown -->
+        <div id="manualAddMedPanel" class="rounded-2xl border border-emerald-500/35 bg-[#0b1120] p-4 sm:p-5 space-y-4">
+          <div class="flex items-center justify-between">
+            <div>
+              <h3 class="text-sm font-bold text-emerald-300">Add a Medicine to Your Timers</h3>
+              <p class="text-xs text-slate-400">Type a medicine name below — matching suggestions from our database will appear directly beneath the input.</p>
+            </div>
+            <button type="button" id="hideManualAddPanelBtn" class="text-xs text-slate-400 hover:text-slate-200 px-2.5 py-1 rounded-lg bg-[#1e293b] cursor-pointer">
+              Hide
+            </button>
+          </div>
+
+          <form id="manualTimerForm" class="space-y-4" autocomplete="off">
+            <div class="grid grid-cols-1 md:grid-cols-12 gap-4">
+              <!-- Medicine Name Input + Bottom Autocomplete Suggestions Dropdown -->
+              <div class="md:col-span-6 relative">
+                <label for="manualMedNameInput" class="block text-xs font-semibold text-slate-200 mb-1.5">
+                  Medicine Name *
+                </label>
+                <input
+                  id="manualMedNameInput"
+                  type="text"
+                  required
+                  placeholder="Start typing e.g. Cefuroxime, Paracetamol, Biogesic..."
+                  class="w-full rounded-xl border border-[#334155] bg-[#111827] px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500 focus:border-emerald-400 focus:outline-none"
+                />
+                <div
+                  id="medAutocompleteDropdown"
+                  class="hidden absolute left-0 right-0 top-full mt-1.5 z-30 rounded-xl border border-emerald-500/40 bg-[#111827] shadow-2xl max-h-60 overflow-y-auto divide-y divide-[#334155]"
+                ></div>
+              </div>
+
+              <!-- How Many Tablets -->
+              <div class="md:col-span-3">
+                <label for="manualMedTabletsInput" class="block text-xs font-semibold text-slate-200 mb-1.5">
+                  How Many Tablets *
+                </label>
+                <input
+                  id="manualMedTabletsInput"
+                  type="text"
+                  required
+                  placeholder="e.g., 1 tablet (14 total)"
+                  class="w-full rounded-xl border border-[#334155] bg-[#111827] px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500 focus:border-emerald-400 focus:outline-none"
+                />
+              </div>
+
+              <!-- Alarm Interval -->
+              <div class="md:col-span-3">
+                <label for="manualMedIntervalSelect" class="block text-xs font-semibold text-slate-200 mb-1.5">
+                  Alarm Interval *
+                </label>
+                <select
+                  id="manualMedIntervalSelect"
+                  class="w-full rounded-xl border border-[#334155] bg-[#111827] px-3 py-2.5 text-sm text-slate-100 focus:border-emerald-400 focus:outline-none"
+                >
+                  <option value="24">Once a day (Every 24 hrs)</option>
+                  <option value="12">2x a day (Every 12 hrs)</option>
+                  <option value="8" selected>3x a day (Every 8 hrs)</option>
+                  <option value="6">4x a day (Every 6 hrs)</option>
+                  <option value="4">Every 4 hours</option>
+                </select>
+              </div>
+
+              <!-- Note -->
+              <div class="md:col-span-6">
+                <label for="manualMedNoteInput" class="block text-xs font-semibold text-slate-200 mb-1.5">
+                  Note / Instruction *
+                </label>
+                <input
+                  id="manualMedNoteInput"
+                  type="text"
+                  required
+                  placeholder="e.g., Drink this every 8 hours after meals"
+                  class="w-full rounded-xl border border-[#334155] bg-[#111827] px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500 focus:border-emerald-400 focus:outline-none"
+                />
+              </div>
+
+              <!-- Description -->
+              <div class="md:col-span-6">
+                <label for="manualMedDescInput" class="block text-xs font-semibold text-slate-200 mb-1.5">
+                  Description (Optional)
+                </label>
+                <input
+                  id="manualMedDescInput"
+                  type="text"
+                  placeholder="e.g., Pain reliever and fever reducer"
+                  class="w-full rounded-xl border border-[#334155] bg-[#111827] px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500 focus:border-emerald-400 focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div class="flex items-center justify-end gap-2 pt-1">
+              <button type="submit" class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs sm:text-sm font-extrabold transition cursor-pointer shadow-sm">
+                <span>+ Start Medicine Timer</span>
+              </button>
+            </div>
+          </form>
+        </div>
+
+        <!-- Active Medications Grid -->
+        <div id="myMedsContainer" class="grid grid-cols-1 lg:grid-cols-2 gap-4"></div>
+
+        <!-- Recent Intake History Log -->
+        <div class="rounded-xl border border-[#334155] bg-[#0b1120]/70 p-4 space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-300">
+              Recent Intake Log (Editable Timestamps)
+            </h3>
+            <span class="text-[11px] text-slate-400">Updates when you finish taking a dose</span>
+          </div>
+          <div id="intakeLogContainer" class="space-y-2 text-xs">
+            <p class="text-slate-500 italic">No doses logged yet. Click "I Finished Taking It" when you take a medication.</p>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- VIEW 3: MEDICINE LIBRARY (CLICKABLE DROPDOWN ACCORDION LIST)          -->
+    <!-- ===================================================================== -->
+    <div id="sectionLibraryView" class="hidden space-y-6">
+      <section class="bg-[#111827] rounded-2xl border border-[#334155] shadow-lg p-4 sm:p-6 space-y-5">
+        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-[#334155] pb-4">
+          <div>
+            <div class="flex items-center gap-2.5 flex-wrap">
+              <h2 class="text-base sm:text-lg font-bold text-slate-50">
+                Medicine Library &amp; Database
+              </h2>
+              <span id="dbCountBadge" class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-sky-500/15 text-sky-300 border border-sky-500/30">
+                32 Medicines
+              </span>
+            </div>
+            <p class="text-xs text-slate-400 mt-1">
+              Click any medicine below to expand a dropdown with full details, how it works inside your body, and real-world brand &amp; dosage examples.
+            </p>
+          </div>
+        </div>
+
+        <div class="space-y-3">
+          <div class="relative">
+            <span class="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-slate-400">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35m1.85-5.15a7 7 0 11-14 0 7 7 0 0114 0z" />
+              </svg>
+            </span>
+            <input
+              id="dbSearchInput"
+              type="search"
+              placeholder="Filter medicines by name, brand (Biogesic, Zinnat, Ventolin...), or condition..."
+              class="w-full rounded-xl border border-[#334155] bg-[#0b1120] pl-10 pr-4 py-3 text-sm text-slate-100 placeholder-slate-500 focus:border-sky-400 focus:outline-none"
+            />
+          </div>
+
+          <div id="dbCategoryPills" class="flex flex-wrap items-center gap-2"></div>
+        </div>
+
+        <div id="dbCardsContainer" class="space-y-2.5"></div>
+      </section>
+    </div>
+
+  </main>
+
+  <!-- ======================================================================= -->
+  <!-- MODAL 1: EDIT TIME TAKEN ("TOOK IT LATE? EDIT TIME")                    -->
+  <!-- ======================================================================= -->
+  <div id="editTimeModal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-[#111827] border border-[#334155] rounded-2xl max-w-md w-full p-5 space-y-4 shadow-2xl">
+      <div class="flex items-center justify-between border-b border-[#334155] pb-3">
+        <div>
+          <h3 class="text-base font-bold text-slate-50">Edit Time Medicine Was Taken</h3>
+          <p id="editTimeMedSubtitle" class="text-xs text-slate-400 mt-0.5">Recalculates your next dose countdown</p>
+        </div>
+        <button type="button" id="closeEditTimeModalBtn" class="text-slate-400 hover:text-slate-200 text-sm font-bold px-2 py-1 rounded-lg cursor-pointer">
+          ✕
+        </button>
+      </div>
+
+      <div class="space-y-3 text-xs">
+        <div>
+          <span class="block font-semibold text-slate-300 mb-1.5">Quick Time Offsets (Took it earlier)</span>
+          <div class="grid grid-cols-4 gap-2">
+            <button type="button" data-offset-mins="-60" class="quick-offset-btn py-2 rounded-xl bg-[#1e293b] hover:bg-slate-700 text-slate-200 font-semibold border border-[#334155] cursor-pointer">-1 hr</button>
+            <button type="button" data-offset-mins="-30" class="quick-offset-btn py-2 rounded-xl bg-[#1e293b] hover:bg-slate-700 text-slate-200 font-semibold border border-[#334155] cursor-pointer">-30m</button>
+            <button type="button" data-offset-mins="-15" class="quick-offset-btn py-2 rounded-xl bg-[#1e293b] hover:bg-slate-700 text-slate-200 font-semibold border border-[#334155] cursor-pointer">-15m</button>
+            <button type="button" data-offset-mins="0" class="quick-offset-btn py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 font-bold border border-emerald-500/30 cursor-pointer">Now</button>
+          </div>
+        </div>
+
+        <div>
+          <label for="editTakenAtInput" class="block font-semibold text-slate-300 mb-1">Exact Date &amp; Time Taken</label>
+          <input id="editTakenAtInput" type="datetime-local" class="w-full rounded-xl border border-[#334155] bg-[#0b1120] px-3 py-2 text-sm text-slate-100 focus:border-sky-400 focus:outline-none" />
+        </div>
+      </div>
+
+      <div class="flex items-center justify-end gap-2 pt-2 border-t border-[#334155]">
+        <button type="button" id="cancelEditTimeBtn" class="px-4 py-2 rounded-xl bg-[#1e293b] hover:bg-slate-700 text-slate-300 text-xs font-semibold cursor-pointer">
+          Cancel
+        </button>
+        <button type="button" id="saveEditTimeBtn" class="px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-extrabold cursor-pointer">
+          Save &amp; Update Timer
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================================================================= -->
+  <!-- MODAL 2: ADD CUSTOM MEDICATION TO ALARM LIBRARY                         -->
+  <!-- ======================================================================= -->
+  <div id="customMedModal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4">
+    <form id="customMedForm" class="bg-[#111827] border border-[#334155] rounded-2xl max-w-md w-full p-5 space-y-4 shadow-2xl">
+      <div class="flex items-center justify-between border-b border-[#334155] pb-3">
+        <h3 class="text-base font-bold text-slate-50">Add Medication to My Timers</h3>
+        <button type="button" id="closeCustomMedModalBtn" class="text-slate-400 hover:text-slate-200 text-sm font-bold px-2 py-1 rounded-lg cursor-pointer">
+          ✕
+        </button>
+      </div>
+
+      <div class="space-y-3 text-xs">
+        <div>
+          <label class="block font-semibold text-slate-300 mb-1">Medicine Name *</label>
+          <input id="customMedName" type="text" required placeholder="e.g., Cefuroxime 500 mg" class="w-full rounded-xl border border-[#334155] bg-[#0b1120] px-3 py-2 text-sm text-slate-100 focus:border-emerald-500 focus:outline-none" />
+        </div>
+
+        <div>
+          <label class="block font-semibold text-slate-300 mb-1">Description *</label>
+          <input id="customMedDesc" type="text" required placeholder="e.g., Antibiotic for bacterial infection — take after meals" class="w-full rounded-xl border border-[#334155] bg-[#0b1120] px-3 py-2 text-sm text-slate-100 focus:border-emerald-500 focus:outline-none" />
+        </div>
+
+        <div>
+          <label class="block font-semibold text-slate-300 mb-1">How Many Times a Day *</label>
+          <select id="customMedInterval" class="w-full rounded-xl border border-[#334155] bg-[#0b1120] px-3 py-2 text-sm text-slate-100 focus:border-emerald-500 focus:outline-none">
+            <option value="24">Once a day (Every 24 hours)</option>
+            <option value="12" selected>2 times a day (Every 12 hours)</option>
+            <option value="8">3 times a day (Every 8 hours)</option>
+            <option value="6">4 times a day (Every 6 hours)</option>
+            <option value="4">Every 4 hours (Up to 6 times a day)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="flex items-center justify-end gap-2 pt-2 border-t border-[#334155]">
+        <button type="button" id="cancelCustomMedBtn" class="px-4 py-2 rounded-xl bg-[#1e293b] hover:bg-slate-700 text-slate-300 text-xs font-semibold cursor-pointer">
+          Cancel
+        </button>
+        <button type="submit" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-slate-950 text-xs font-bold cursor-pointer">
+          Add to My Timers
+        </button>
+      </div>
+    </form>
+  </div>
+
+  <script>
+    /**
+     * =========================================================================
+     * 1. BUILT-IN MEDICINE DATABASE (32 COMMON PHILIPPINE & INTERNATIONAL MEDS)
+     * =========================================================================
+     */
+    const MEDICINE_DATABASE = [
+      {
+        id: 'cefuroxime',
+        generic: 'Cefuroxime Axetil',
+        brands: 'Zinnat, Kefox, Ceroxim',
+        category: 'Antibiotics',
+        strength: '500 mg',
+        defaultIntervalHours: 12,
+        defaultTablets: '1 tablet per dose (#14 tablets total)',
+        defaultNote: 'Drink this every 12 hours after meals for 7 days',
+        description: 'Second-generation cephalosporin antibiotic used to treat bacterial respiratory, urinary tract (UTI), ear, sinus, and skin infections.',
+        howItWorks: 'Stops bacteria from building and repairing their protective cell walls, causing the infectious bacteria to break down and die.',
+        examples: 'Zinnat 500 mg tablet (1 tablet every 12 hours after breakfast and dinner for 7 days for UTI or sinusitis); Cefuroxime 250 mg/5 mL oral suspension for children.'
+      },
+      {
+        id: 'amoxicillin',
+        generic: 'Amoxicillin',
+        brands: 'Himox, Amoxil, Pediamox',
+        category: 'Antibiotics',
+        strength: '500 mg',
+        defaultIntervalHours: 8,
+        defaultTablets: '1 capsule per dose (#21 capsules total)',
+        defaultNote: 'Drink this every 8 hours for 7 days',
+        description: 'Penicillin-type antibiotic prescribed for bacterial throat, ear, dental, chest, and urinary tract infections.',
+        howItWorks: 'Binds to penicillin-binding proteins inside bacteria and blocks cell-wall synthesis, eliminating susceptible bacterial strains.',
+        examples: 'Himox 500 mg capsule (1 capsule every 8 hours for 7 days for bacterial tonsillitis or tooth abscess); Pediamox drops/suspension for pediatric ear infections.'
+      },
+      {
+        id: 'co-amoxiclav',
+        generic: 'Co-Amoxiclav',
+        brands: 'Augmentin, Natravox, Amoclav',
+        category: 'Antibiotics',
+        strength: '625 mg',
+        defaultIntervalHours: 12,
+        defaultTablets: '1 tablet per dose (#14 tablets total)',
+        defaultNote: 'Drink this every 12 hours at the start of a meal',
+        description: 'Broad-spectrum combination antibiotic (Amoxicillin + Clavulanic Acid) for sinusitis, pneumonia, bite wounds, and resistant bacterial infections.',
+        howItWorks: 'Amoxicillin destroys bacterial cell walls while Clavulanic Acid blocks beta-lactamase enzymes that bacteria use to resist standard antibiotics.',
+        examples: 'Augmentin 625 mg tablet (1 tablet every 12 hours with food for 7 days); Natravox 1 g tablet for severe lower respiratory tract infections.'
+      },
+      {
+        id: 'azithromycin',
+        generic: 'Azithromycin',
+        brands: 'Zithromax, Azith, Zenix',
+        category: 'Antibiotics',
+        strength: '500 mg',
+        defaultIntervalHours: 24,
+        defaultTablets: '1 tablet per dose (#3 to #5 tablets total)',
+        defaultNote: 'Drink this once a day (every 24 hours)',
+        description: 'Macrolide antibiotic prescribed for community-acquired pneumonia, bronchitis, throat infections, and certain skin infections.',
+        howItWorks: 'Binds to the 50S subunit of bacterial ribosomes to block protein synthesis, preventing bacteria from growing and multiplying.',
+        examples: 'Zithromax 500 mg tablet (1 tablet once daily for 3 to 5 days); Azith 200 mg/5 mL suspension.'
+      },
+      {
+        id: 'ciprofloxacin',
+        generic: 'Ciprofloxacin',
+        brands: 'Ciprobay, Cipromet, Qinosyn',
+        category: 'Antibiotics',
+        strength: '500 mg',
+        defaultIntervalHours: 12,
+        defaultTablets: '1 tablet per dose (#10 to #14 tablets total)',
+        defaultNote: 'Drink this every 12 hours with a full glass of water',
+        description: 'Fluoroquinolone antibiotic used for complicated urinary tract infections (UTI), kidney infections, and severe bacterial diarrhea.',
+        howItWorks: 'Inhibits bacterial DNA gyrase and topoisomerase IV enzymes, stopping bacteria from replicating and repairing their DNA.',
+        examples: 'Ciprobay 500 mg tablet (1 tablet every 12 hours for 5–7 days; avoid taking at the exact same time as milk, calcium, or antacids).'
+      },
+      {
+        id: 'clindamycin',
+        generic: 'Clindamycin',
+        brands: 'Dalacin C, Clindal',
+        category: 'Antibiotics',
+        strength: '300 mg',
+        defaultIntervalHours: 6,
+        defaultTablets: '1 capsule per dose (#28 capsules total)',
+        defaultNote: 'Drink this every 6 hours with a full glass of water',
+        description: 'Lincosamide antibiotic commonly prescribed for severe dental abscesses, skin/soft tissue infections, and bone infections.',
+        howItWorks: 'Suppresses bacterial protein synthesis by binding to the 50S ribosomal subunit, halting bacterial growth in deep tissues.',
+        examples: 'Dalacin C 300 mg capsule (1 capsule every 6 hours for 7 days after dental surgery or for skin cellulitis).'
+      },
+      {
+        id: 'doxycycline',
+        generic: 'Doxycycline',
+        brands: 'Vibramycin, Doryx',
+        category: 'Antibiotics',
+        strength: '100 mg',
+        defaultIntervalHours: 12,
+        defaultTablets: '1 capsule per dose (#14 capsules total)',
+        defaultNote: 'Drink this every 12 hours with food and stay upright for 30 mins',
+        description: 'Tetracycline antibiotic used for respiratory infections, moderate-to-severe acne, and leptospirosis prophylaxis/treatment.',
+        howItWorks: 'Binds to the 30S bacterial ribosomal subunit to block aminoacyl-tRNA attachment, stopping bacterial protein production.',
+        examples: 'Vibramycin 100 mg capsule (1 capsule every 12 hours for 7 days; for floodwater leptospirosis prevention, 200 mg single dose as directed by a doctor).'
+      },
+      {
+        id: 'metronidazole',
+        generic: 'Metronidazole',
+        brands: 'Flagyl, Rodazid',
+        category: 'Antibiotics',
+        strength: '500 mg',
+        defaultIntervalHours: 8,
+        defaultTablets: '1 tablet per dose (#21 tablets total)',
+        defaultNote: 'Drink this every 8 hours after meals (avoid alcohol)',
+        description: 'Antibiotic and antiprotozoal medication for amoebiasis, anaerobic dental infections, and abdominal bacterial infections.',
+        howItWorks: 'Enters anaerobic bacteria and protozoa and forms reactive intermediates that break DNA strands, rapidly killing the organism.',
+        examples: 'Flagyl 500 mg tablet (1 tablet every 8 hours for 7 days for intestinal amoebiasis or anaerobic gum infection).'
+      },
+      {
+        id: 'paracetamol',
+        generic: 'Paracetamol',
+        brands: 'Biogesic, Tempra, Calpol',
+        category: 'Pain & Fever',
+        strength: '500 mg',
+        defaultIntervalHours: 4,
+        defaultTablets: '1 tablet per dose (#16 tablets total)',
+        defaultNote: 'Drink this every 4 to 6 hours as needed for fever or pain',
+        description: 'Analgesic and antipyretic used to lower fever and relieve headache, toothache, muscle aches, and mild-to-moderate pain.',
+        howItWorks: 'Acts in the central nervous system to inhibit prostaglandin synthesis and regulate the hypothalamus heat-regulating center.',
+        examples: 'Biogesic 500 mg tablet (1 tablet every 4–6 hours when temperature is above 37.8°C; maximum 4,000 mg/8 tablets in 24 hours); Tempra syrup for kids.'
+      },
+      {
+        id: 'ibuprofen',
+        generic: 'Ibuprofen',
+        brands: 'Medicol Advance, Advil, Motrin',
+        category: 'Pain & Fever',
+        strength: '400 mg',
+        defaultIntervalHours: 6,
+        defaultTablets: '1 capsule per dose',
+        defaultNote: 'Drink this every 6 to 8 hours after meals for pain or swelling',
+        description: 'Non-steroidal anti-inflammatory drug (NSAID) for migraine, menstrual cramps, dental pain, sprains, and high fever.',
+        howItWorks: 'Blocks COX-1 and COX-2 enzymes throughout the body, reducing inflammatory prostaglandins that cause swelling, pain, and fever.',
+        examples: 'Medicol Advance 400 mg softgel or Advil 200 mg (1 capsule every 6–8 hours with food to protect the stomach lining).'
+      },
+      {
+        id: 'ibuprofen-paracetamol',
+        generic: 'Ibuprofen + Paracetamol',
+        brands: 'Alaxan FR',
+        category: 'Pain & Fever',
+        strength: '200 mg / 325 mg',
+        defaultIntervalHours: 6,
+        defaultTablets: '1 capsule per dose',
+        defaultNote: 'Drink this every 6 hours after meals as needed for body pain',
+        description: 'Dual-action pain reliever combining an anti-inflammatory (Ibuprofen) and central analgesic (Paracetamol) for muscular and joint pain.',
+        howItWorks: 'Ibuprofen reduces localized tissue inflammation at the pain site while Paracetamol blocks pain signals in the brain.',
+        examples: 'Alaxan FR capsule (1 capsule every 6 hours after eating for tension headache, backache, sprain, or toothache).'
+      },
+      {
+        id: 'mefenamic-acid',
+        generic: 'Mefenamic Acid',
+        brands: 'Ponstan, Dolfenal, Gardan',
+        category: 'Pain & Fever',
+        strength: '500 mg',
+        defaultIntervalHours: 8,
+        defaultTablets: '1 tablet per dose (#15 tablets total)',
+        defaultNote: 'Drink this every 8 hours with meals for pain',
+        description: 'NSAID pain reliever specifically effective for menstrual cramps (dysmenorrhea), post-extraction tooth pain, and post-operative pain.',
+        howItWorks: 'Inhibits cyclooxygenase (COX) enzymes and blocks prostaglandin receptors, stopping uterine and tissue pain contractions.',
+        examples: 'Dolfenal 500 mg or Ponstan 500 mg tablet (1 tablet every 8 hours with food for up to 5 days).'
+      },
+      {
+        id: 'celecoxib',
+        generic: 'Celecoxib',
+        brands: 'Celebrex, Coxx',
+        category: 'Pain & Fever',
+        strength: '200 mg',
+        defaultIntervalHours: 12,
+        defaultTablets: '1 capsule per dose (#10 capsules total)',
+        defaultNote: 'Drink this every 12 to 24 hours with a full glass of water',
+        description: 'Selective COX-2 anti-inflammatory medicine used for osteoarthritis, rheumatoid arthritis, gout flares, and acute musculoskeletal pain.',
+        howItWorks: 'Selectively blocks the COX-2 inflammation enzyme while sparing stomach-protective COX-1 prostaglandins, reducing joint swelling with less stomach irritation.',
+        examples: 'Celebrex 200 mg capsule (1 capsule once or twice daily for knee arthritis, lower back pain, or post-injury inflammation).'
+      },
+      {
+        id: 'tramadol-paracetamol',
+        generic: 'Tramadol + Paracetamol',
+        brands: 'Dolcet, Algesia',
+        category: 'Pain & Fever',
+        strength: '37.5 mg / 325 mg',
+        defaultIntervalHours: 6,
+        defaultTablets: '1 tablet per dose (#10 tablets total)',
+        defaultNote: 'Drink this every 6 hours as needed for severe pain (may cause drowsiness)',
+        description: 'Prescription combination analgesic for moderate-to-severe acute, post-surgical, or injury-related pain.',
+        howItWorks: 'Tramadol binds to mu-opioid receptors and inhibits serotonin/norepinephrine reuptake while Paracetamol boosts central pain relief.',
+        examples: 'Dolcet 37.5 mg/325 mg tablet (1 tablet every 6 hours as needed; do not drive or operate machinery if drowsy).'
+      },
+      {
+        id: 'cetirizine',
+        generic: 'Cetirizine',
+        brands: 'Virlix, Alnix, Zyrtec',
+        category: 'Respiratory & Allergy',
+        strength: '10 mg',
+        defaultIntervalHours: 24,
+        defaultTablets: '1 tablet per dose (#10 tablets total)',
+        defaultNote: 'Drink this once a day (every 24 hours), preferably in the evening',
+        description: 'Second-generation antihistamine for allergic rhinitis, sneezing, watery eyes, runny nose, and itchy skin hives (urticaria).',
+        howItWorks: 'Selectively blocks peripheral H1 histamine receptors so histamine released during an allergic reaction cannot trigger itching or sneezing.',
+        examples: 'Virlix 10 mg or Alnix 10 mg tablet (1 tablet once daily at bedtime for dust allergy, hay fever, or skin rashes).'
+      },
+      {
+        id: 'loratadine',
+        generic: 'Loratadine',
+        brands: 'Claritin, Allerta, Loratyne',
+        category: 'Respiratory & Allergy',
+        strength: '10 mg',
+        defaultIntervalHours: 24,
+        defaultTablets: '1 tablet per dose',
+        defaultNote: 'Drink this once a day (every 24 hours)',
+        description: 'Non-drowsy daytime antihistamine that relieves sneezing, itchy throat, runny nose, and allergic skin reactions.',
+        howItWorks: 'Blocks peripheral H1 histamine receptors without crossing the blood-brain barrier significantly, preventing allergic symptoms without sleepiness.',
+        examples: 'Claritin 10 mg or Allerta 10 mg tablet (1 tablet once daily in the morning for daytime allergy control).'
+      },
+      {
+        id: 'salbutamol',
+        generic: 'Salbutamol',
+        brands: 'Ventolin, Asmalin, Librentin',
+        category: 'Respiratory & Allergy',
+        strength: '2 mg / 100 mcg',
+        defaultIntervalHours: 8,
+        defaultTablets: '1 tablet (or 2 inhaler puffs) per dose',
+        defaultNote: 'Drink this every 8 hours (or inhale 2 puffs as needed for wheezing)',
+        description: 'Short-acting bronchodilator (reliever) used to open tight airways during asthma attacks, bronchitis, and wheezing.',
+        howItWorks: 'Stimulates beta-2 adrenergic receptors in bronchial smooth muscle, rapidly relaxing tightened airways within minutes.',
+        examples: 'Ventolin Evohaler 100 mcg (2 puffs every 4–6 hours as needed for shortness of breath) or Asmalin 2 mg tablet 3 times daily.'
+      },
+      {
+        id: 'montelukast',
+        generic: 'Montelukast',
+        brands: 'Singulair, Montiget, Kast',
+        category: 'Respiratory & Allergy',
+        strength: '10 mg',
+        defaultIntervalHours: 24,
+        defaultTablets: '1 tablet per dose (#30 tablets total)',
+        defaultNote: 'Drink this once a day in the evening',
+        description: 'Daily maintenance leukotriene blocker used to prevent asthma flare-ups and control year-round allergic rhinitis.',
+        howItWorks: 'Blocks leukotriene D4 receptors in the lungs and nasal passages, reducing airway swelling, mucus production, and bronchoconstriction.',
+        examples: 'Singulair 10 mg tablet (1 tablet every evening for ongoing asthma prevention; not for sudden acute asthma attacks).'
+      },
+      {
+        id: 'lagundi',
+        generic: 'Lagundi (Vitex negundo L.)',
+        brands: 'Ascof, Plemex',
+        category: 'Respiratory & Allergy',
+        strength: '600 mg',
+        defaultIntervalHours: 8,
+        defaultTablets: '1 tablet per dose (#15 tablets total)',
+        defaultNote: 'Drink this every 8 hours (3 times a day) for cough',
+        description: 'DOH-approved herbal medicine for mild-to-moderate cough, bronchitis, and mild bronchospasm.',
+        howItWorks: 'Natural chrysoplenol-D and vitexin compounds relax bronchial smooth muscles and help clear airway irritation.',
+        examples: 'Ascof Forte 600 mg tablet (1 tablet 3 times a day for 5–7 days) or Plemex 300 mg/5 mL syrup.'
+      },
+      {
+        id: 'carbocisteine',
+        generic: 'Carbocisteine',
+        brands: 'Solmux, Loviscol',
+        category: 'Respiratory & Allergy',
+        strength: '500 mg',
+        defaultIntervalHours: 8,
+        defaultTablets: '1 capsule per dose (#15 capsules total)',
+        defaultNote: 'Drink this every 8 hours with plenty of water to loosen phlegm',
+        description: 'Mucolytic expectorant medicine that breaks down thick, sticky phlegm in wet/productive coughs.',
+        howItWorks: 'Alters the structure of mucin glycoproteins in airway secretions, making thick mucus thinner and much easier to cough out.',
+        examples: 'Solmux 500 mg capsule (1 capsule every 8 hours; drink extra water throughout the day to help clear mucus).'
+      },
+      {
+        id: 'cold-flu-combo',
+        generic: 'Phenylephrine + Chlorphenamine + Paracetamol',
+        brands: 'Neozep Forte, Bioflu, Decolgen',
+        category: 'Respiratory & Allergy',
+        strength: '10 mg / 2 mg / 500 mg',
+        defaultIntervalHours: 6,
+        defaultTablets: '1 tablet per dose',
+        defaultNote: 'Drink this every 6 hours for clogged nose, colds, and flu',
+        description: 'Multi-symptom cold and flu tablet for nasal congestion, sneezing, runny nose, body aches, and fever.',
+        howItWorks: 'Phenylephrine shrinks swollen nasal blood vessels, Chlorphenamine stops sneezing/runny nose, and Paracetamol relieves fever and headache.',
+        examples: 'Bioflu or Neozep Forte tablet (1 tablet every 6 hours as needed; may cause mild drowsiness).'
+      },
+      {
+        id: 'omeprazole',
+        generic: 'Omeprazole',
+        brands: 'Losec, Omepron, Risek',
+        category: 'Stomach & GI',
+        strength: '20 mg',
+        defaultIntervalHours: 24,
+        defaultTablets: '1 capsule per dose (#14 capsules total)',
+        defaultNote: 'Drink this once a day 30 minutes before breakfast',
+        description: 'Proton pump inhibitor (PPI) prescribed for acid reflux (GERD), hyperacidity, gastritis, and stomach ulcers.',
+        howItWorks: 'Blocks the H+/K+ ATPase proton pumps in stomach parietal cells, dramatically lowering stomach acid production for 24 hours.',
+        examples: 'Omepron 20 mg or Losec 20 mg capsule (swallow whole 30 minutes before morning meal for 14 days).'
+      },
+      {
+        id: 'antacid-simethicone',
+        generic: 'Aluminum + Magnesium Hydroxide + Simethicone',
+        brands: 'Kremil-S, Maalox Plus',
+        category: 'Stomach & GI',
+        strength: '178 mg / 233 mg / 30 mg',
+        defaultIntervalHours: 6,
+        defaultTablets: '1 to 2 chewable tablets per dose',
+        defaultNote: 'Chew 1 to 2 tablets 1 hour after meals and at bedtime',
+        description: 'Fast-acting chewable antacid and anti-gas tablet for heartburn, sour stomach, acid indigestion, and gas bloating.',
+        howItWorks: 'Aluminum and Magnesium Hydroxides directly neutralize existing stomach acid while Simethicone breaks up trapped gas bubbles.',
+        examples: 'Kremil-S chewable tablet (chew thoroughly 1 hour after meals whenever heartburn or hyperacidity strikes).'
+      },
+      {
+        id: 'loperamide',
+        generic: 'Loperamide',
+        brands: 'Diatabs, Imodium',
+        category: 'Stomach & GI',
+        strength: '2 mg',
+        defaultIntervalHours: 6,
+        defaultTablets: '2 capsules initially, then 1 capsule after each loose stool',
+        defaultNote: 'Drink after each loose bowel movement (Max 8 capsules/day)',
+        description: 'Anti-diarrheal medicine used to control sudden, non-infectious watery diarrhea and traveler’s diarrhea.',
+        howItWorks: 'Binds to intestinal opioid receptors to slow overly fast gut contractions, allowing the colon more time to absorb water and electrolytes.',
+        examples: 'Diatabs 2 mg capsule (take 2 capsules after first loose stool, then 1 after each subsequent loose stool; stop once stools firm up; pair with oral rehydration salts).'
+      },
+      {
+        id: 'hyoscine',
+        generic: 'Hyoscine-N-Butylbromide',
+        brands: 'Buscopan',
+        category: 'Stomach & GI',
+        strength: '10 mg',
+        defaultIntervalHours: 8,
+        defaultTablets: '1 tablet per dose',
+        defaultNote: 'Drink this every 8 hours as needed for stomach cramps',
+        description: 'Antispasmodic tablet that relieves painful abdominal cramps, intestinal colic, and irritable bowel spasms.',
+        howItWorks: 'Blocks muscarinic acetylcholine receptors on smooth muscle in the digestive tract, relaxing painful stomach and bowel spasms.',
+        examples: 'Buscopan 10 mg tablet (1 tablet 3 times a day as needed when experiencing sharp abdominal cramping).'
+      },
+      {
+        id: 'sambong',
+        generic: 'Sambong (Blumea balsamifera)',
+        brands: 'Re-Leaf, Sambong Forte',
+        category: 'Maintenance & Vitamins',
+        strength: '500 mg',
+        defaultIntervalHours: 8,
+        defaultTablets: '1 tablet per dose (#15 tablets total)',
+        defaultNote: 'Drink this every 8 hours (3 times a day) with plenty of water',
+        description: 'DOH-endorsed herbal diuretic and anti-urolithiasis medicine used to help dissolve kidney stones and relieve mild edema.',
+        howItWorks: 'Promotes natural urine flow (diuresis) and helps inhibit the crystallization and growth of calcium oxalate urinary stones.',
+        examples: 'Re-Leaf 500 mg tablet (1 tablet 3 times a day for kidney stone support alongside increased daily water intake).'
+      },
+      {
+        id: 'losartan',
+        generic: 'Losartan',
+        brands: 'Cozaar, Lifezar, Losart',
+        category: 'Maintenance & Vitamins',
+        strength: '50 mg',
+        defaultIntervalHours: 24,
+        defaultTablets: '1 tablet per dose (#30 tablets total)',
+        defaultNote: 'Drink this once a day (every 24 hours) at the same time daily',
+        description: 'Daily maintenance blood pressure medication (ARB) that controls hypertension and protects diabetic kidneys.',
+        howItWorks: 'Blocks Angiotensin II receptors on blood vessels so blood vessels stay relaxed and widened, lowering blood pressure smoothly.',
+        examples: 'Lifezar 50 mg or Cozaar 50 mg tablet (1 tablet every morning; do not skip doses even when feeling well).'
+      },
+      {
+        id: 'amlodipine',
+        generic: 'Amlodipine',
+        brands: 'Norvasc, Amlodin, Vasodil',
+        category: 'Maintenance & Vitamins',
+        strength: '5 mg',
+        defaultIntervalHours: 24,
+        defaultTablets: '1 tablet per dose (#30 tablets total)',
+        defaultNote: 'Drink this once a day (every 24 hours)',
+        description: 'Calcium channel blocker maintenance tablet taken daily to lower high blood pressure and prevent chest angina.',
+        howItWorks: 'Relaxes arterial smooth muscle by regulating calcium influx into vascular cells, improving blood flow and lowering cardiac workload.',
+        examples: 'Norvasc 5 mg or Amlodin 5 mg tablet (1 tablet once daily; check blood pressure regularly).'
+      },
+      {
+        id: 'metformin',
+        generic: 'Metformin',
+        brands: 'Glucophage, Diabetmin',
+        category: 'Maintenance & Vitamins',
+        strength: '500 mg',
+        defaultIntervalHours: 12,
+        defaultTablets: '1 tablet per dose (#60 tablets total)',
+        defaultNote: 'Drink this every 12 hours with meals to avoid stomach upset',
+        description: 'First-line oral maintenance medication for Type 2 Diabetes that keeps blood glucose levels within target range.',
+        howItWorks: 'Reduces excess glucose production by the liver and improves insulin sensitivity in muscle cells without causing low blood sugar on its own.',
+        examples: 'Glucophage 500 mg tablet (1 tablet with breakfast and 1 tablet with dinner).'
+      },
+      {
+        id: 'atorvastatin',
+        generic: 'Atorvastatin',
+        brands: 'Lipitor, Atorvin',
+        category: 'Maintenance & Vitamins',
+        strength: '20 mg',
+        defaultIntervalHours: 24,
+        defaultTablets: '1 tablet per dose (#30 tablets total)',
+        defaultNote: 'Drink this once a day in the evening',
+        description: 'Cholesterol-lowering statin tablet taken daily to lower LDL ("bad") cholesterol and triglycerides and prevent heart attack or stroke.',
+        howItWorks: 'Inhibits the HMG-CoA reductase enzyme in the liver, slowing cholesterol production and increasing LDL clearance from the bloodstream.',
+        examples: 'Lipitor 20 mg or Atorvin 20 mg tablet (1 tablet once daily at night).'
+      },
+      {
+        id: 'ascorbic-acid',
+        generic: 'Ascorbic Acid (Vitamin C + Zinc)',
+        brands: 'ImmunPro, Cecon, Poten-Cee',
+        category: 'Maintenance & Vitamins',
+        strength: '500 mg',
+        defaultIntervalHours: 24,
+        defaultTablets: '1 tablet per dose (#30 tablets total)',
+        defaultNote: 'Drink this once a day after a meal',
+        description: 'Daily antioxidant and immune support supplement for cellular defense, tissue healing, and recovery from colds.',
+        howItWorks: 'Supports white blood cell function, collagen synthesis, and neutralization of oxidative free radicals.',
+        examples: 'ImmunPro tablet or Poten-Cee 500 mg capsule (1 tablet once daily after breakfast).'
+      },
+      {
+        id: 'vitamin-b-complex',
+        generic: 'Vitamin B1 + B6 + B12',
+        brands: 'Neurobion, Pharex B-Complex',
+        category: 'Maintenance & Vitamins',
+        strength: '100 mg / 200 mg / 200 mcg',
+        defaultIntervalHours: 24,
+        defaultTablets: '1 tablet per dose (#30 tablets total)',
+        defaultNote: 'Drink this once a day after a meal',
+        description: 'Neurotropic B-complex vitamin supplement that supports nerve health and relieves tingling, pins-and-needles, or hand/foot numbness.',
+        howItWorks: 'Nourishes nerve fibers, supports myelin sheath repair, and assists cellular energy metabolism in the nervous system.',
+        examples: 'Neurobion tablet (1 tablet once daily with a glass of water).'
+      }
+    ];
+
+    /**
+     * =========================================================================
+     * 2. PERSISTENT STATE & DOM REFERENCES
+     * =========================================================================
+     */
+    const STORAGE_KEY_MEDS = 'rx_scanner_active_meds_v5';
+    const STORAGE_KEY_LOGS = 'rx_scanner_intake_logs_v5';
+    const LOCAL_GEMINI_API_KEY = '';
+
+    const state = {
+      activeSection: 'scanner',
+      imageLoaded: false,
+      photoDataUrl: null,
+      originalCanvas: null,
+      enhancedCanvas: null,
+      previewMode: 'original',
+      cameraStream: null,
+      scannedMedications: [],
+      myMeds: loadMyMeds(),
+      intakeLogs: loadIntakeLogs(),
+      selectedDbCategory: 'All',
+      dbSearchQuery: '',
+      expandedDbIds: new Set(),
+      editingMedId: null,
+      alarmMuted: false,
+      audioCtx: null,
+      chimeTimerId: null
+    };
+
+    const els = {
+      leftNavToggleBtn: document.getElementById('leftNavToggleBtn'),
+      leftNavDrawer: document.getElementById('leftNavDrawer'),
+      leftNavBackdrop: document.getElementById('leftNavBackdrop'),
+      closeLeftNavBtn: document.getElementById('closeLeftNavBtn'),
+      currentSectionPill: document.getElementById('currentSectionPill'),
+      drawerTimerCount: document.getElementById('drawerTimerCount'),
+      drawerLibraryCount: document.getElementById('drawerLibraryCount'),
+      sectionScannerView: document.getElementById('sectionScannerView'),
+      sectionTimersView: document.getElementById('sectionTimersView'),
+      sectionLibraryView: document.getElementById('sectionLibraryView'),
+      networkBadge: document.getElementById('networkBadge'),
+      networkDot: document.getElementById('networkDot'),
+      networkLabel: document.getElementById('networkLabel'),
+      toastBanner: document.getElementById('toastBanner'),
+      toastCard: document.getElementById('toastCard'),
+      toastMessage: document.getElementById('toastMessage'),
+      toastCloseBtn: document.getElementById('toastCloseBtn'),
+      toggleCameraBtn: document.getElementById('toggleCameraBtn'),
+      toggleCameraLabel: document.getElementById('toggleCameraLabel'),
+      fileInput: document.getElementById('fileInput'),
+      scanAnotherBtn: document.getElementById('scanAnotherBtn'),
+      loadSampleRxBtn: document.getElementById('loadSampleRxBtn'),
+      cameraPanel: document.getElementById('cameraPanel'),
+      cameraVideo: document.getElementById('cameraVideo'),
+      capturePhotoBtn: document.getElementById('capturePhotoBtn'),
+      closeCameraBtn: document.getElementById('closeCameraBtn'),
+      pipelineOverallBadge: document.getElementById('pipelineOverallBadge'),
+      step1Icon: document.getElementById('step1Icon'),
+      step1Title: document.getElementById('step1Title'),
+      step1Desc: document.getElementById('step1Desc'),
+      step2Icon: document.getElementById('step2Icon'),
+      step2Title: document.getElementById('step2Title'),
+      step2Desc: document.getElementById('step2Desc'),
+      step3Icon: document.getElementById('step3Icon'),
+      step3Title: document.getElementById('step3Title'),
+      step3Desc: document.getElementById('step3Desc'),
+      ocrProgressBar: document.getElementById('ocrProgressBar'),
+      imageDimsLabel: document.getElementById('imageDimsLabel'),
+      viewOriginalBtn: document.getElementById('viewOriginalBtn'),
+      viewEnhancedBtn: document.getElementById('viewEnhancedBtn'),
+      previewContainer: document.getElementById('previewContainer'),
+      uploadedPhotoPreview: document.getElementById('uploadedPhotoPreview'),
+      previewCanvas: document.getElementById('previewCanvas'),
+      photoAddAllToTimersBtn: document.getElementById('photoAddAllToTimersBtn'),
+      scanningOverlay: document.getElementById('scanningOverlay'),
+      scanningOverlayText: document.getElementById('scanningOverlayText'),
+      emptyStateOverlay: document.getElementById('emptyStateOverlay'),
+      engineUsedLabel: document.getElementById('engineUsedLabel'),
+      scannedMedsCountBadge: document.getElementById('scannedMedsCountBadge'),
+      headerAddAllToTimersBtn: document.getElementById('headerAddAllToTimersBtn'),
+      goToTimersQuickBtn: document.getElementById('goToTimersQuickBtn'),
+      scannerBannerTimerCount: document.getElementById('scannerBannerTimerCount'),
+      scannedMedsContainer: document.getElementById('scannedMedsContainer'),
+      activeMedsCountBadge: document.getElementById('activeMedsCountBadge'),
+      toggleManualAddPanelBtn: document.getElementById('toggleManualAddPanelBtn'),
+      hideManualAddPanelBtn: document.getElementById('hideManualAddPanelBtn'),
+      manualAddMedPanel: document.getElementById('manualAddMedPanel'),
+      manualTimerForm: document.getElementById('manualTimerForm'),
+      manualMedNameInput: document.getElementById('manualMedNameInput'),
+      medAutocompleteDropdown: document.getElementById('medAutocompleteDropdown'),
+      manualMedTabletsInput: document.getElementById('manualMedTabletsInput'),
+      manualMedIntervalSelect: document.getElementById('manualMedIntervalSelect'),
+      manualMedNoteInput: document.getElementById('manualMedNoteInput'),
+      manualMedDescInput: document.getElementById('manualMedDescInput'),
+      clearAllMedsBtn: document.getElementById('clearAllMedsBtn'),
+      myMedsContainer: document.getElementById('myMedsContainer'),
+      intakeLogContainer: document.getElementById('intakeLogContainer'),
+      dbSearchInput: document.getElementById('dbSearchInput'),
+      dbCategoryPills: document.getElementById('dbCategoryPills'),
+      dbCardsContainer: document.getElementById('dbCardsContainer'),
+      dbCountBadge: document.getElementById('dbCountBadge'),
+      globalAlarmBanner: document.getElementById('globalAlarmBanner'),
+      globalAlarmTitle: document.getElementById('globalAlarmTitle'),
+      globalAlarmSubtitle: document.getElementById('globalAlarmSubtitle'),
+      globalMuteAlarmBtn: document.getElementById('globalMuteAlarmBtn'),
+      globalFinishDrinkingBtn: document.getElementById('globalFinishDrinkingBtn'),
+      editTimeModal: document.getElementById('editTimeModal'),
+      editTimeMedSubtitle: document.getElementById('editTimeMedSubtitle'),
+      closeEditTimeModalBtn: document.getElementById('closeEditTimeModalBtn'),
+      cancelEditTimeBtn: document.getElementById('cancelEditTimeBtn'),
+      editTakenAtInput: document.getElementById('editTakenAtInput'),
+      saveEditTimeBtn: document.getElementById('saveEditTimeBtn'),
+      customMedModal: document.getElementById('customMedModal'),
+      customMedForm: document.getElementById('customMedForm'),
+      closeCustomMedModalBtn: document.getElementById('closeCustomMedModalBtn'),
+      cancelCustomMedBtn: document.getElementById('cancelCustomMedBtn'),
+      customMedName: document.getElementById('customMedName'),
+      customMedDesc: document.getElementById('customMedDesc'),
+      customMedInterval: document.getElementById('customMedInterval')
+    };
+
+    /* ======================================================================= */
+    /* 3. NAVIGATION DRAWER & SECTION SWITCHING                                */
+    /* ======================================================================= */
+    function openLeftDrawer() {
+      if (!els.leftNavDrawer || !els.leftNavBackdrop || !els.leftNavToggleBtn) return;
+      els.leftNavBackdrop.classList.remove('hidden');
+      els.leftNavDrawer.classList.remove('-translate-x-full');
+      els.leftNavToggleBtn.setAttribute('aria-expanded', 'true');
+    }
+
+    function closeLeftDrawer() {
+      if (!els.leftNavDrawer || !els.leftNavBackdrop || !els.leftNavToggleBtn) return;
+      els.leftNavDrawer.classList.add('-translate-x-full');
+      els.leftNavBackdrop.classList.add('hidden');
+      els.leftNavToggleBtn.setAttribute('aria-expanded', 'false');
+    }
+
+    function switchSection(sectionName) {
+      state.activeSection = sectionName;
+
+      if (els.sectionScannerView) els.sectionScannerView.classList.toggle('hidden', sectionName !== 'scanner');
+      if (els.sectionTimersView) els.sectionTimersView.classList.toggle('hidden', sectionName !== 'timers');
+      if (els.sectionLibraryView) els.sectionLibraryView.classList.toggle('hidden', sectionName !== 'library');
+
+      const labels = {
+        scanner: 'Prescription Scanner',
+        timers: 'My Medicine Timers',
+        library: 'Medicine Library'
+      };
+      if (els.currentSectionPill) {
+        els.currentSectionPill.textContent = labels[sectionName] || 'Prescription Scanner';
+      }
+
+      document.querySelectorAll('.nav-section-btn').forEach((btn) => {
+        const isCurrent = btn.getAttribute('data-nav-target') === sectionName;
+        btn.className = isCurrent
+          ? 'nav-section-btn w-full flex items-center justify-between gap-3 px-3.5 py-3 rounded-xl text-left text-sm font-bold transition cursor-pointer bg-emerald-500/15 text-emerald-300 border border-emerald-500/40'
+          : 'nav-section-btn w-full flex items-center justify-between gap-3 px-3.5 py-3 rounded-xl text-left text-sm font-semibold transition cursor-pointer bg-[#1e293b]/60 hover:bg-[#1e293b] text-slate-200 border border-transparent';
+      });
+
+      if (sectionName !== 'scanner') {
+        stopCamera();
+      }
+      if (sectionName === 'timers') {
+        renderMyMeds();
+        renderIntakeLogs();
+      } else if (sectionName === 'library') {
+        renderMedicineDatabase();
+      }
+
+      closeLeftDrawer();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    /* ======================================================================= */
+    /* 4. STORAGE, TOASTS, CONNECTIVITY & AUDIO CHIME                          */
+    /* ======================================================================= */
+    function loadMyMeds() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY_MEDS);
+        if (!raw) return [];
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed) ? parsed : [];
+      } catch (_err) {
+        return [];
+      }
+    }
+
+    function saveMyMeds() {
+      try {
+        localStorage.setItem(STORAGE_KEY_MEDS, JSON.stringify(state.myMeds));
+      } catch (_err) {}
+      updateTimerCounters();
+    }
+
+    function loadIntakeLogs() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY_LOGS);
+        if (!raw) return [];
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed) ? parsed : [];
+      } catch (_err) {
+        return [];
+      }
+    }
+
+    function saveIntakeLogs() {
+      try {
+        localStorage.setItem(STORAGE_KEY_LOGS, JSON.stringify(state.intakeLogs));
+      } catch (_err) {}
+    }
+
+    function updateTimerCounters() {
+      const count = state.myMeds.length;
+      if (els.activeMedsCountBadge) els.activeMedsCountBadge.textContent = `${count} Active`;
+      if (els.scannerBannerTimerCount) els.scannerBannerTimerCount.textContent = String(count);
+      if (els.drawerTimerCount) els.drawerTimerCount.textContent = String(count);
+      if (els.drawerLibraryCount) els.drawerLibraryCount.textContent = String(MEDICINE_DATABASE.length);
+    }
+
+    function showToast(message, type = 'info') {
+      if (!els.toastBanner || !els.toastCard || !els.toastMessage) return;
+      const styles = {
+        info: 'bg-sky-950/90 text-sky-200 border-sky-500/40',
+        success: 'bg-emerald-950/90 text-emerald-200 border-emerald-500/40',
+        warning: 'bg-amber-950/90 text-amber-200 border-amber-500/40',
+        error: 'bg-rose-950/90 text-rose-200 border-rose-500/40'
+      };
+      els.toastCard.className = `rounded-xl px-4 py-3 text-sm font-medium flex items-center justify-between gap-3 border shadow-md ${styles[type] || styles.info}`;
+      els.toastMessage.textContent = message;
+      els.toastBanner.classList.remove('hidden');
+    }
+
+    function hideToast() {
+      if (els.toastBanner) els.toastBanner.classList.add('hidden');
+    }
+
+    function updateNetworkBadge() {
+      const online = navigator.onLine;
+      if (!els.networkBadge || !els.networkDot || !els.networkLabel) return;
+      if (online) {
+        els.networkBadge.className = 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-emerald-500/10 text-emerald-300 border border-emerald-500/30';
+        els.networkDot.className = 'w-2 h-2 rounded-full bg-emerald-400';
+        els.networkLabel.textContent = 'Online';
+      } else {
+        els.networkBadge.className = 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-amber-500/10 text-amber-300 border border-amber-500/30';
+        els.networkDot.className = 'w-2 h-2 rounded-full bg-amber-400';
+        els.networkLabel.textContent = 'Offline Mode';
+      }
+    }
+
+    function playAlarmChime() {
+      if (state.alarmMuted) return;
+      try {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContextClass) return;
+        if (!state.audioCtx) state.audioCtx = new AudioContextClass();
+        if (state.audioCtx.state === 'suspended') state.audioCtx.resume();
+
+        const now = state.audioCtx.currentTime;
+        const notes = [880, 1174.66, 880];
+        notes.forEach((freq, idx) => {
+          const osc = state.audioCtx.createOscillator();
+          const gain = state.audioCtx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, now + idx * 0.18);
+          gain.gain.setValueAtTime(0.001, now + idx * 0.18);
+          gain.gain.exponentialRampToValueAtTime(0.14, now + idx * 0.18 + 0.03);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.18 + 0.16);
+          osc.connect(gain);
+          gain.connect(state.audioCtx.destination);
+          osc.start(now + idx * 0.18);
+          osc.stop(now + idx * 0.18 + 0.17);
+        });
+      } catch (_err) {}
+    }
+
+    /* ======================================================================= */
+    /* 5. CAMERA & PHOTO LOADING                                               */
+    /* ======================================================================= */
+    async function toggleCamera() {
+      if (state.cameraStream) {
+        stopCamera();
+        return;
+      }
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        showToast('Camera API is not supported in this browser. Please use Upload Photo.', 'warning');
+        return;
+      }
+      try {
+        let stream = null;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 960 } },
+            audio: false
+          });
+        } catch (_envErr) {
+          stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        }
+        state.cameraStream = stream;
+        if (els.cameraVideo) {
+          els.cameraVideo.srcObject = stream;
+          await els.cameraVideo.play().catch(() => {});
+        }
+        if (els.cameraPanel) els.cameraPanel.classList.remove('hidden');
+        if (els.toggleCameraLabel) els.toggleCameraLabel.textContent = 'Stop Camera';
+      } catch (_err) {
+        showToast('Could not access camera. Check browser permissions or use Upload Photo.', 'error');
+      }
+    }
+
+    function stopCamera() {
+      if (state.cameraStream) {
+        state.cameraStream.getTracks().forEach((track) => track.stop());
+        state.cameraStream = null;
+      }
+      if (els.cameraVideo) els.cameraVideo.srcObject = null;
+      if (els.cameraPanel) els.cameraPanel.classList.add('hidden');
+      if (els.toggleCameraLabel) els.toggleCameraLabel.textContent = 'Snap with Camera';
+    }
+
+    function captureFromCamera() {
+      if (!els.cameraVideo || !state.cameraStream) return;
+      const vw = els.cameraVideo.videoWidth || 1280;
+      const vh = els.cameraVideo.videoHeight || 720;
+      const capCanvas = document.createElement('canvas');
+      capCanvas.width = vw;
+      capCanvas.height = vh;
+      const ctx = capCanvas.getContext('2d');
+      ctx.drawImage(els.cameraVideo, 0, 0, vw, vh);
+      stopCamera();
+      const dataUrl = capCanvas.toDataURL('image/jpeg', 0.92);
+      loadDataUrlAndAutoScan(dataUrl, `camera-capture-${Date.now()}.jpg`);
+    }
+
+    function loadDataUrlAndAutoScan(dataUrl, fileName = 'prescription.jpg') {
+      hideToast();
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const maxSide = 1600;
+          let w = img.naturalWidth || img.width;
+          let h = img.naturalHeight || img.height;
+          if (w > maxSide || h > maxSide) {
+            const scale = Math.min(maxSide / w, maxSide / h);
+            w = Math.round(w * scale);
+            h = Math.round(h * scale);
+          }
+
+          const origCanvas = document.createElement('canvas');
+          origCanvas.width = w;
+          origCanvas.height = h;
+          origCanvas.getContext('2d').drawImage(img, 0, 0, w, h);
+
+          state.imageLoaded = true;
+          state.photoDataUrl = dataUrl;
+          state.originalCanvas = origCanvas;
+          state.enhancedCanvas = buildEnhancedOcrCanvas(origCanvas);
+
+          if (els.uploadedPhotoPreview) {
+            els.uploadedPhotoPreview.src = dataUrl;
+            els.uploadedPhotoPreview.classList.remove('hidden');
+          }
+          if (els.emptyStateOverlay) els.emptyStateOverlay.classList.add('hidden');
+          if (els.scanAnotherBtn) els.scanAnotherBtn.classList.remove('hidden');
+          if (els.imageDimsLabel) {
+            els.imageDimsLabel.textContent = `${fileName} (${img.naturalWidth}×${img.naturalHeight}px) • Photo stays visible below`;
+          }
+
+          setPreviewMode('original');
+          runAutomaticPipeline(fileName);
+        } catch (err) {
+          showToast(`Error preparing image: ${err.message}`, 'error');
+        }
+      };
+      img.onerror = () => {
+        showToast('Could not load that image file. Try another JPG or PNG photo.', 'error');
+      };
+      img.src = dataUrl;
+    }
+
+    function setPreviewMode(mode) {
+      state.previewMode = mode;
+      const isEnhanced = mode === 'enhanced' && Boolean(state.enhancedCanvas);
+
+      if (els.viewOriginalBtn) {
+        els.viewOriginalBtn.className = !isEnhanced
+          ? 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 transition cursor-pointer'
+          : 'px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-slate-200 transition cursor-pointer';
+      }
+      if (els.viewEnhancedBtn) {
+        els.viewEnhancedBtn.className = isEnhanced
+          ? 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 transition cursor-pointer'
+          : 'px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-slate-200 transition cursor-pointer';
+      }
+
+      if (!state.imageLoaded) return;
+
+      if (isEnhanced && els.previewCanvas && els.uploadedPhotoPreview) {
+        els.uploadedPhotoPreview.classList.add('hidden');
+        els.previewCanvas.classList.remove('hidden');
+        els.previewCanvas.width = state.enhancedCanvas.width;
+        els.previewCanvas.height = state.enhancedCanvas.height;
+        els.previewCanvas.getContext('2d').drawImage(state.enhancedCanvas, 0, 0);
+      } else if (els.uploadedPhotoPreview && els.previewCanvas) {
+        els.previewCanvas.classList.add('hidden');
+        els.uploadedPhotoPreview.classList.remove('hidden');
+      }
+    }
+
+    function clearScannerState() {
+      stopCamera();
+      state.imageLoaded = false;
+      state.photoDataUrl = null;
+      state.originalCanvas = null;
+      state.enhancedCanvas = null;
+      state.scannedMedications = [];
+
+      if (els.uploadedPhotoPreview) {
+        els.uploadedPhotoPreview.removeAttribute('src');
+        els.uploadedPhotoPreview.classList.add('hidden');
+      }
+      if (els.previewCanvas) els.previewCanvas.classList.add('hidden');
+      if (els.emptyStateOverlay) els.emptyStateOverlay.classList.remove('hidden');
+      if (els.scanAnotherBtn) els.scanAnotherBtn.classList.add('hidden');
+      if (els.photoAddAllToTimersBtn) els.photoAddAllToTimersBtn.classList.add('hidden');
+      if (els.headerAddAllToTimersBtn) els.headerAddAllToTimersBtn.classList.add('hidden');
+      if (els.imageDimsLabel) els.imageDimsLabel.textContent = 'Your uploaded photo remains visible here while medicines load below';
+      if (els.engineUsedLabel) els.engineUsedLabel.textContent = '';
+      if (els.fileInput) els.fileInput.value = '';
+
+      resetPipelineUI();
+      renderScannedMedications();
+      hideToast();
+    }
+
+    /* ======================================================================= */
+    /* 6. AUTOMATIC IMAGE ENHANCEMENT & OCR / FORMULARY PARSER                 */
+    /* ======================================================================= */
+    function buildEnhancedOcrCanvas(srcCanvas) {
+      const out = document.createElement('canvas');
+      out.width = srcCanvas.width;
+      out.height = srcCanvas.height;
+      const ctx = out.getContext('2d');
+      ctx.filter = 'grayscale(100%) contrast(145%) brightness(106%)';
+      ctx.drawImage(srcCanvas, 0, 0);
+      ctx.filter = 'none';
+      return out;
+    }
+
+    function buildHighContrastOcrCanvas(srcCanvas) {
+      const scale = srcCanvas.width < 1200 ? 1.5 : 1.0;
+      const out = document.createElement('canvas');
+      out.width = Math.round(srcCanvas.width * scale);
+      out.height = Math.round(srcCanvas.height * scale);
+      const ctx = out.getContext('2d');
+      ctx.filter = 'grayscale(100%) contrast(185%) brightness(112%)';
+      ctx.drawImage(srcCanvas, 0, 0, out.width, out.height);
+      ctx.filter = 'none';
+      return out;
+    }
+
+    function resetPipelineUI() {
+      setStepStatus(1, 'pending', 'Keep Photo Visible & Enhance Contrast', 'Displays your prescription clearly while preparing a high-contrast OCR copy');
+      setStepStatus(2, 'pending', 'Cursive Vision OCR & Rx Lexicon Decode', 'Reads doctor handwriting, tablet counts & dosage notes');
+      setStepStatus(3, 'pending', 'Medicines Listed Below Photo', 'Shows Name, How Many Tablets, Note & Description with + timer buttons');
+      if (els.ocrProgressBar) els.ocrProgressBar.style.width = '0%';
+      if (els.pipelineOverallBadge) {
+        els.pipelineOverallBadge.textContent = 'Waiting for image';
+        els.pipelineOverallBadge.className = 'text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-[#334155]';
+      }
+    }
+
+    function setStepStatus(stepNum, status, title, desc) {
+      const iconEl = document.getElementById(`step${stepNum}Icon`);
+      const titleEl = document.getElementById(`step${stepNum}Title`);
+      const descEl = document.getElementById(`step${stepNum}Desc`);
+      if (title && titleEl) titleEl.textContent = title;
+      if (desc && descEl) descEl.textContent = desc;
+      if (!iconEl) return;
+
+      if (status === 'done') {
+        iconEl.className = 'mt-0.5 w-4 h-4 rounded-full bg-emerald-500 text-slate-950 flex items-center justify-center text-[10px] font-extrabold shrink-0';
+        iconEl.textContent = '✓';
+      } else if (status === 'active') {
+        iconEl.className = 'mt-0.5 w-4 h-4 rounded-full bg-amber-400 text-slate-950 flex items-center justify-center text-[10px] font-extrabold animate-pulse shrink-0';
+        iconEl.textContent = String(stepNum);
+      } else if (status === 'warn') {
+        iconEl.className = 'mt-0.5 w-4 h-4 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 flex items-center justify-center text-[10px] font-bold shrink-0';
+        iconEl.textContent = '!';
+      } else {
+        iconEl.className = 'mt-0.5 w-4 h-4 rounded-full bg-slate-800 text-slate-400 border border-[#334155] flex items-center justify-center text-[10px] font-bold shrink-0';
+        iconEl.textContent = String(stepNum);
+      }
+    }
+
+    function levenshteinDistance(a, b) {
+      const m = a.length;
+      const n = b.length;
+      if (!m) return n;
+      if (!n) return m;
+      const dp = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
+      for (let i = 0; i <= m; i++) dp[i][0] = i;
+      for (let j = 0; j <= n; j++) dp[0][j] = j;
+      for (let i = 1; i <= m; i++) {
+        for (let j = 1; j <= n; j++) {
+          const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+          dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + cost);
+        }
+      }
+      return dp[m][n];
+    }
+
+    function fuzzyMatchDbDrug(lineLower) {
+      const cleaned = lineLower.replace(/[^a-z0-9+\s-]/g, ' ');
+      const tokens = cleaned.split(/\s+/).filter((t) => t.length >= 4);
+
+      for (const item of MEDICINE_DATABASE) {
+        const genericLow = item.generic.toLowerCase();
+        const firstWord = genericLow.split(/[\s(+]/)[0];
+        if (firstWord && firstWord.length >= 4 && cleaned.includes(firstWord)) {
+          return item;
+        }
+        const brandList = item.brands.toLowerCase().split(',').map((s) => s.trim());
+        for (const b of brandList) {
+          const bFirst = b.split(/\s+/)[0];
+          if (bFirst && bFirst.length >= 4 && cleaned.includes(bFirst)) {
+            return item;
+          }
+        }
+      }
+
+      let bestMatch = null;
+      let bestScore = Infinity;
+      for (const item of MEDICINE_DATABASE) {
+        const candidates = [
+          item.generic.toLowerCase().split(/[\s(+]/)[0],
+          ...item.brands.toLowerCase().split(',').map((s) => s.trim().split(/\s+/)[0])
+        ].filter((c) => c && c.length >= 4);
+
+        for (const cand of candidates) {
+          for (const tok of tokens) {
+            if (tok.startsWith(cand.slice(0, 4)) || cand.startsWith(tok.slice(0, 4))) {
+              const dist = levenshteinDistance(tok.slice(0, cand.length), cand);
+              const maxAllowed = Math.max(2, Math.floor(cand.length * 0.45));
+              if (dist <= maxAllowed && dist < bestScore) {
+                bestScore = dist;
+                bestMatch = item;
+              }
+            }
+          }
+        }
+      }
+      return bestMatch;
+    }
+
+    function parseRawTextWithFormulary(rawText) {
+      const lines = (rawText || '')
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter(Boolean);
+
+      const meds = [];
+      const seenIds = new Set();
+
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        const lower = line.toLowerCase();
+        const matched = fuzzyMatchDbDrug(lower);
+        if (matched && !seenIds.has(matched.id)) {
+          seenIds.add(matched.id);
+          const contextBlock = [line, lines[i + 1] || '', lines[i + 2] || ''].join(' ');
+          const qtyMatch = contextBlock.match(/#\s*(\d+)/);
+          const tabMatch = contextBlock.match(/(\d+(?:\.\d+)?)\s*(?:tab|tabs|tablet|tablets|cap|caps|capsule|capsules)/i);
+          const hoursMatch = contextBlock.match(/(?:every|q|ir)\s*(\d{1,2})\s*(?:h|hr|hrs|hour|hours)/i);
+          const timesDayMatch = contextBlock.match(/(\d+)\s*(?:x|times)\s*(?:a\s*)?(?:day|daily)/i);
+
+          let intervalHours = matched.defaultIntervalHours;
+          if (hoursMatch) intervalHours = Math.max(1, Math.min(24, parseInt(hoursMatch[1], 10)));
+          else if (timesDayMatch) {
+            const perDay = parseInt(timesDayMatch[1], 10);
+            if (perDay > 0) intervalHours = Math.max(1, Math.round(24 / perDay));
+          }
+
+          const perDose = tabMatch ? `${tabMatch[1]} tablet(s) per dose` : matched.defaultTablets;
+          const totalPart = qtyMatch ? ` (#${qtyMatch[1]} total)` : '';
+
+          meds.push({
+            name: `${matched.generic} ${matched.strength}`.trim(),
+            tablets: `${perDose}${totalPart}`,
+            note: hoursMatch
+              ? `Drink this every ${intervalHours} hours`
+              : timesDayMatch
+                ? `Drink this ${timesDayMatch[1]} times a day (every ${intervalHours} hours)`
+                : matched.defaultNote,
+            description: matched.description,
+            intervalHours
+          });
+        }
+      }
+
+      return { medications: meds, rawText };
+    }
+
+    function assetExists(url) {
+      return new Promise((resolve) => {
+        fetch(url, { method: 'HEAD' })
+          .then((res) => resolve(res.ok))
+          .catch(() => resolve(false));
+      });
+    }
+
+    function loadScriptOnce(src) {
+      return new Promise((resolve, reject) => {
+        const existing = document.querySelector(`script[src="${src}"]`);
+        if (existing) {
+          if (existing.dataset.loaded === 'true') {
+            resolve();
+            return;
+          }
+          existing.addEventListener('load', () => resolve(), { once: true });
+          existing.addEventListener('error', () => reject(new Error(`Failed to load ${src}`)), { once: true });
+          return;
+        }
+        const script = document.createElement('script');
+        script.src = src;
+        script.async = true;
+        script.onload = () => {
+          script.dataset.loaded = 'true';
+          resolve();
+        };
+        script.onerror = () => reject(new Error(`Failed to load ${src}`));
+        document.head.appendChild(script);
+      });
+    }
+
+    async function readWithGeminiVision(canvas) {
+      const apiKey = LOCAL_GEMINI_API_KEY || '';
+      const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${encodeURIComponent(apiKey)}`;
+      if (!apiKey && window.location.protocol === 'file:') {
+        throw new Error('No API key set for local file:// execution');
+      }
+
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.92);
+      const base64Data = dataUrl.split(',')[1];
+      if (!base64Data) throw new Error('Could not encode image for Vision OCR');
+
+      const prompt = [
+        'You are an expert pharmacist and clinical prescription reader.',
+        'Read this medical prescription or receipt carefully, including messy physician cursive handwriting and medical shorthand.',
+        'Return ONLY valid JSON (no markdown fences) matching this exact schema:',
+        '{',
+        '  "medications": [',
+        '    {',
+        '      "name": "Medicine name and strength if visible (e.g., Cefuroxime 500 mg)",',
+        '      "tablets": "How many tablets/capsules/doses (e.g., 1 tablet per dose, #14 tablets)",',
+        '      "note": "Clear plain-English instruction (e.g., Drink this every 12 hours after meals)",',
+        '      "description": "Brief description of what this medicine treats or how it helps"',
+        '    }',
+        '  ]',
+        '}',
+        'If no medications are readable, return {"medications": []}.'
+      ].join('\n');
+
+      const response = await fetch(apiUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [
+            {
+              parts: [
+                { text: prompt },
+                { inlineData: { mimeType: 'image/jpeg', data: base64Data } }
+              ]
+            }
+          ]
+        })
+      });
+
+      if (!response.ok) {
+        const errText = await response.text().catch(() => '');
+        throw new Error(`Gemini Vision HTTP ${response.status}: ${errText.slice(0, 120)}`);
+      }
+
+      const json = await response.json();
+      const rawText = json?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+      const cleaned = rawText.replace(/```json\s*/gi, '').replace(/```\s*/g, '').trim();
+      const parsed = JSON.parse(cleaned);
+      return {
+        medications: Array.isArray(parsed?.medications) ? parsed.medications : []
+      };
+    }
+
+    async function readWithOfflineTesseract(sourceCanvas) {
+      let loaded = false;
+      const localVendorUrl = './vendor/tesseract.min.js';
+      const cdnUrl = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+
+      if (window.Tesseract) {
+        loaded = true;
+      } else {
+        const hasLocal = await assetExists(localVendorUrl);
+        if (hasLocal) {
+          try {
+            await loadScriptOnce(localVendorUrl);
+            loaded = Boolean(window.Tesseract);
+          } catch (_localErr) {
+            loaded = false;
+          }
+        }
+      }
+
+      if (!loaded) {
+        try {
+          await loadScriptOnce(cdnUrl);
+          loaded = Boolean(window.Tesseract);
+        } catch (_cdnErr) {
+          return { medications: [] };
+        }
+      }
+
+      if (!loaded || !window.Tesseract) return { medications: [] };
+
+      let worker = null;
+      try {
+        const hasLocalLang = await assetExists('./vendor/lang/eng.traineddata.gz');
+        const workerOpts = hasLocalLang
+          ? { langPath: './vendor/lang', workerPath: './vendor/worker.min.js', corePath: './vendor/tesseract-core-lstm.wasm.js' }
+          : {};
+        worker = await window.Tesseract.createWorker('eng', 1, workerOpts);
+        await worker.setParameters({
+          tessedit_pageseg_mode: window.Tesseract.PSM ? window.Tesseract.PSM.SPARSE_TEXT : '11'
+        });
+        const targetCanvas = buildHighContrastOcrCanvas(sourceCanvas);
+        const result = await worker.recognize(targetCanvas);
+        const rawText = result?.data?.text || '';
+        return parseRawTextWithFormulary(rawText);
+      } catch (_ocrErr) {
+        return { medications: [] };
+      } finally {
+        if (worker) {
+          try {
+            await worker.terminate();
+          } catch (_termErr) {}
+        }
+      }
+    }
+
+    function normalizeScannedMed(rawMed, index) {
+      const name = String(rawMed?.name || `Medication ${index + 1}`).trim();
+      const dbMatch = MEDICINE_DATABASE.find((d) =>
+        name.toLowerCase().includes(d.generic.toLowerCase().split(' ')[0]) ||
+        d.brands.toLowerCase().split(',').some((b) => name.toLowerCase().includes(b.trim().toLowerCase()))
+      );
+
+      let intervalHours = Number(rawMed?.intervalHours) || (dbMatch ? dbMatch.defaultIntervalHours : 8);
+      const noteText = String(rawMed?.note || rawMed?.instructions || '').trim();
+      const everyMatch = noteText.match(/every\s+(\d{1,2})\s*(?:hour|hr|hrs|h)/i);
+      const timesDayMatch = noteText.match(/(\d+)\s*(?:times|x)\s*(?:a\s*)?(?:day|daily)/i);
+      if (everyMatch) {
+        intervalHours = Math.max(1, Math.min(24, parseInt(everyMatch[1], 10)));
+      } else if (timesDayMatch) {
+        const d = parseInt(timesDayMatch[1], 10);
+        if (d > 0) intervalHours = Math.max(1, Math.round(24 / d));
+      }
+
+      const tablets = String(
+        rawMed?.tablets ||
+        rawMed?.quantity ||
+        (dbMatch ? dbMatch.defaultTablets : '1 tablet per dose')
+      ).trim();
+
+      const note = noteText || (dbMatch ? dbMatch.defaultNote : `Drink this every ${intervalHours} hours`);
+      const description = String(
+        rawMed?.description ||
+        (dbMatch ? dbMatch.description : '')
+      ).trim();
+
+      return {
+        id: `scan-${Date.now()}-${index}-${Math.random().toString(36).slice(2, 6)}`,
+        name,
+        tablets,
+        note,
+        description,
+        intervalHours
+      };
+    }
+
+    async function runAutomaticPipeline(sourceLabel = 'prescription') {
+      if (!state.originalCanvas || !state.enhancedCanvas) return;
+
+      if (els.scanningOverlay) els.scanningOverlay.classList.remove('hidden');
+      if (els.scanningOverlayText) els.scanningOverlayText.textContent = 'Enhancing photo & reading prescription...';
+      if (els.pipelineOverallBadge) {
+        els.pipelineOverallBadge.textContent = 'Auto-Scanning...';
+        els.pipelineOverallBadge.className = 'text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40';
+      }
+
+      setStepStatus(1, 'active', 'Keep Photo Visible & Enhance Contrast', 'Prepared high-contrast copy while keeping your original photo displayed');
+      if (els.ocrProgressBar) els.ocrProgressBar.style.width = '30%';
+
+      setTimeout(() => {
+        if (state.imageLoaded) {
+          setStepStatus(1, 'done', 'Keep Photo Visible & Enhance Contrast', `Photo displayed (${state.originalCanvas.width}×${state.originalCanvas.height}px)`);
+          setStepStatus(2, 'active', 'Cursive Vision OCR & Rx Lexicon Decode', 'Decoding handwriting, tablet counts & dosage notes...');
+          if (els.ocrProgressBar) els.ocrProgressBar.style.width = '65%';
+        }
+      }, 200);
+
+      let extracted = { medications: [] };
+      let engineUsed = 'Vision OCR';
+
+      try {
+        extracted = await readWithGeminiVision(state.enhancedCanvas);
+        engineUsed = 'Gemini Vision AI';
+      } catch (_visionErr) {
+        if (els.scanningOverlayText) els.scanningOverlayText.textContent = 'Running local/offline OCR & medicine matching...';
+        extracted = await readWithOfflineTesseract(state.enhancedCanvas);
+        engineUsed = 'Offline Tesseract + Formulary';
+      }
+
+      const rawMeds = Array.isArray(extracted?.medications) ? extracted.medications : [];
+      state.scannedMedications = rawMeds.map((m, idx) => normalizeScannedMed(m, idx));
+
+      if (els.scanningOverlay) els.scanningOverlay.classList.add('hidden');
+      if (els.ocrProgressBar) els.ocrProgressBar.style.width = '100%';
+      if (els.engineUsedLabel) els.engineUsedLabel.textContent = `Reader: ${engineUsed}`;
+
+      setStepStatus(1, 'done', 'Keep Photo Visible & Enhance Contrast', `Photo displayed (${state.originalCanvas.width}×${state.originalCanvas.height}px)`);
+      setStepStatus(2, 'done', 'Cursive Vision OCR & Rx Lexicon Decode', `Decoded via ${engineUsed}`);
+
+      renderScannedMedications();
+
+      if (state.scannedMedications.length > 0) {
+        setStepStatus(
+          3,
+          'done',
+          'Medicines Listed Below Photo',
+          `${state.scannedMedications.length} medicine(s) ready — tap + or Add all to timers`
+        );
+        if (els.pipelineOverallBadge) {
+          els.pipelineOverallBadge.textContent = `${state.scannedMedications.length} Meds Found`;
+          els.pipelineOverallBadge.className = 'text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40';
+        }
+        showToast(
+          `Found ${state.scannedMedications.length} medication(s) in "${sourceLabel}". Tap + on any card or "Add all to timers".`,
+          'success'
+        );
+      } else {
+        setStepStatus(
+          3,
+          'warn',
+          'Medicines Listed Below Photo',
+          'Handwriting was too faint to auto-detect — you can add medicines manually in My Timers or Medicine Library.'
+        );
+        if (els.pipelineOverallBadge) {
+          els.pipelineOverallBadge.textContent = 'No Meds Detected';
+          els.pipelineOverallBadge.className = 'text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40';
+        }
+        showToast(
+          `Photo loaded, but no medications could be read automatically from "${sourceLabel}". Try a clearer/closer photo or add from Medicine Library.`,
+          'warning'
+        );
+      }
+    }
+
+    function renderScannedMedications() {
+      const meds = state.scannedMedications;
+      if (els.scannedMedsCountBadge) {
+        els.scannedMedsCountBadge.textContent = `${meds.length} Found`;
+      }
+
+      const hasMeds = meds.length > 0;
+      if (els.photoAddAllToTimersBtn && state.imageLoaded) {
+        els.photoAddAllToTimersBtn.classList.toggle('hidden', !hasMeds);
+      }
+      if (els.headerAddAllToTimersBtn) {
+        els.headerAddAllToTimersBtn.classList.toggle('hidden', !hasMeds);
+      }
+
+      if (!els.scannedMedsContainer) return;
+
+      if (!hasMeds) {
+        els.scannedMedsContainer.innerHTML = `
+          <div class="md:col-span-2 lg:col-span-3 rounded-xl border border-dashed border-[#334155] bg-[#0b1120]/60 p-8 text-center space-y-1.5">
+            <p class="text-sm font-semibold text-slate-200">No scanned medicines listed yet</p>
+            <p class="text-xs text-slate-400">
+              Upload a prescription photo or click <strong class="text-sky-300">"Test with Sample Prescription"</strong> above.
+            </p>
+          </div>
+        `;
+        return;
+      }
+
+      els.scannedMedsContainer.innerHTML = meds.map((med) => `
+        <article class="rounded-2xl border border-[#334155] bg-[#1e293b]/75 p-4 flex flex-col justify-between gap-4 shadow-sm hover:border-emerald-500/40 transition">
+          <div class="space-y-2.5">
+            <div class="flex items-start justify-between gap-2">
+              <h3 class="text-base font-bold text-slate-50 leading-snug">
+                ${escapeHtml(med.name)}
+              </h3>
+              <button
+                type="button"
+                data-add-scanned-id="${escapeHtml(med.id)}"
+                title="Add ${escapeHtml(med.name)} to timers"
+                aria-label="Add ${escapeHtml(med.name)} to timers"
+                class="add-scanned-plus-btn w-9 h-9 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:bg-emerald-600 text-slate-950 font-extrabold text-xl leading-none flex items-center justify-center shadow-md shrink-0 transition cursor-pointer"
+              >
+                +
+              </button>
+            </div>
+
+            <div class="text-xs space-y-1.5 bg-[#0b1120]/70 rounded-xl p-3 border border-[#334155]/80">
+              <p class="text-slate-200">
+                <span class="text-slate-400 font-semibold">Tablets:</span>
+                <span class="font-bold text-emerald-300 ml-1">${escapeHtml(med.tablets)}</span>
+              </p>
+              <p class="text-slate-200">
+                <span class="text-slate-400 font-semibold">Note:</span>
+                <span class="font-medium text-amber-200 ml-1">${escapeHtml(med.note)}</span>
+              </p>
+              ${med.description ? `
+                <p class="text-slate-300 pt-1 border-t border-[#334155]/60 leading-relaxed">
+                  <span class="text-slate-400 font-semibold">Description:</span>
+                  <span class="ml-1">${escapeHtml(med.description)}</span>
+                </p>
+              ` : ''}
+            </div>
+          </div>
+        </article>
+      `).join('');
+
+      els.scannedMedsContainer.querySelectorAll('.add-scanned-plus-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const id = btn.getAttribute('data-add-scanned-id');
+          const found = state.scannedMedications.find((m) => m.id === id);
+          if (found) {
+            addMedicationToTimers({
+              name: found.name,
+              tablets: found.tablets,
+              note: found.note,
+              description: found.description,
+              intervalHours: found.intervalHours
+            }, { openTimers: false });
+          }
+        });
+      });
+    }
+
+    function addAllScannedToTimers() {
+      if (!state.scannedMedications.length) return;
+      let addedCount = 0;
+      for (const m of state.scannedMedications) {
+        addMedicationToTimers({
+          name: m.name,
+          tablets: m.tablets,
+          note: m.note,
+          description: m.description,
+          intervalHours: m.intervalHours
+        }, { silentToast: true, openTimers: false });
+        addedCount++;
+      }
+      showToast(`Added ${addedCount} scanned medicine(s) to My Medicine Timers!`, 'success');
+    }
+
+    function loadSamplePrescription() {
+      const sampleCanvas = document.createElement('canvas');
+      sampleCanvas.width = 920;
+      sampleCanvas.height = 1120;
+      const ctx = sampleCanvas.getContext('2d');
+
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(0, 0, sampleCanvas.width, sampleCanvas.height);
+
+      ctx.fillStyle = '#0f172a';
+      ctx.font = 'bold 28px Georgia, serif';
+      ctx.fillText('7 Bagay Road, Caritan Centro, Tuguegarao City', 65, 75);
+      ctx.font = '18px Inter, sans-serif';
+      ctx.fillStyle = '#334155';
+      ctx.fillText('Name: Rayver Cruz                 Age: 21     Date: 11/04/2026', 65, 118);
+
+      ctx.font = 'bold 54px Georgia, serif';
+      ctx.fillStyle = '#1e293b';
+      ctx.fillText('Rx', 65, 195);
+
+      ctx.font = 'italic 26px Georgia, serif';
+      ctx.fillStyle = '#0f172a';
+      const rxLines = [
+        'Cefuroxime 500 mg tablet   # 14',
+        '   Sig: 1 tab 2x daily x 7 days (after meals)',
+        '',
+        'Paracetamol 500 mg tablet   # 16',
+        '   Sig: 1 tab every 4 hrs x 6 doses',
+        '   fever as needed for pain',
+        '',
+        'Sambong tablet 500 mg   # 15',
+        '   Sig: 1 tab 3x daily x 5 days'
+      ];
+      let y = 265;
+      for (const line of rxLines) {
+        ctx.fillText(line, 125, y);
+        y += 44;
+      }
+
+      ctx.font = 'italic 22px Georgia, serif';
+      ctx.fillStyle = '#1e293b';
+      ctx.fillText('Alexann Marielle M. Paulino, MD', 460, 880);
+      ctx.font = '16px Inter, sans-serif';
+      ctx.fillStyle = '#475569';
+      ctx.fillText('License No. 0149874   •   "OBSERVE GENERIC LAW"', 460, 912);
+
+      const sampleDataUrl = sampleCanvas.toDataURL('image/jpeg', 0.92);
+      loadDataUrlAndAutoScan(sampleDataUrl, 'sample-prescription-rx.jpg');
+    }
+
+    /* ======================================================================= */
+    /* 7. MY MEDICINE TIMERS (WAIT-UNTIL-TAKEN ALARM + EDITABLE TIMESTAMP)     */
+    /* ======================================================================= */
+    function addMedicationToTimers(medInput, options = {}) {
+      const name = String(medInput.name || '').trim();
+      if (!name) return;
+
+      const intervalHours = Math.max(1, Math.min(48, Number(medInput.intervalHours) || 8));
+      const tablets = String(medInput.tablets || '1 tablet per dose').trim();
+      const note = String(medInput.note || `Drink this every ${intervalHours} hours`).trim();
+      const description = String(medInput.description || '').trim();
+
+      const now = Date.now();
+      const existingIdx = state.myMeds.findIndex((m) => m.name.toLowerCase() === name.toLowerCase());
+
+      if (existingIdx >= 0) {
+        state.myMeds[existingIdx] = {
+          ...state.myMeds[existingIdx],
+          tablets,
+          note,
+          description: description || state.myMeds[existingIdx].description,
+          intervalHours,
+          alarmEnabled: true
+        };
+      } else {
+        state.myMeds.unshift({
+          id: `med-${now}-${Math.random().toString(36).slice(2, 7)}`,
+          name,
+          tablets,
+          note,
+          description,
+          intervalHours,
+          alarmEnabled: true,
+          status: 'waiting_to_drink',
+          alarmTriggeredAt: now,
+          lastTakenAt: null,
+          nextDueAt: null
+        });
+      }
+
+      saveMyMeds();
+      renderMyMeds();
+      if (!options.silentToast) {
+        showToast(`"${name}" added to My Medicine Timers!`, 'success');
+      }
+      if (options.openTimers) {
+        switchSection('timers');
+      }
+    }
+
+    function finishTakingDose(medId, customTakenAtMs = null) {
+      const med = state.myMeds.find((m) => m.id === medId);
+      if (!med) return;
+
+      const takenAt = typeof customTakenAtMs === 'number' && !Number.isNaN(customTakenAtMs)
+        ? customTakenAtMs
+        : Date.now();
+      const intervalMs = (Number(med.intervalHours) || 8) * 3600 * 1000;
+
+      med.lastTakenAt = takenAt;
+      med.nextDueAt = takenAt + intervalMs;
+      med.alarmTriggeredAt = null;
+      med.status = 'counting_down';
+      state.alarmMuted = false;
+
+      state.intakeLogs.unshift({
+        id: `log-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        medId: med.id,
+        medName: med.name,
+        takenAt,
+        nextDueAt: med.nextDueAt
+      });
+      if (state.intakeLogs.length > 30) {
+        state.intakeLogs = state.intakeLogs.slice(0, 30);
+      }
+
+      saveMyMeds();
+      saveIntakeLogs();
+      renderMyMeds();
+      renderIntakeLogs();
+      tickTimersAndAlarms();
+      showToast(`Finished taking ${med.name}! Next dose timer started (${med.intervalHours}h).`, 'success');
+    }
+
+    function triggerAlarmNow(medId) {
+      const med = state.myMeds.find((m) => m.id === medId);
+      if (!med) return;
+      med.status = 'alarm_ringing';
+      med.alarmTriggeredAt = Date.now();
+      med.nextDueAt = null;
+      state.alarmMuted = false;
+      saveMyMeds();
+      renderMyMeds();
+      tickTimersAndAlarms();
+      playAlarmChime();
+    }
+
+    function toggleAlarmEnabled(medId) {
+      const med = state.myMeds.find((m) => m.id === medId);
+      if (!med) return;
+      med.alarmEnabled = !med.alarmEnabled;
+      saveMyMeds();
+      renderMyMeds();
+    }
+
+    function removeMedicationFromTimers(medId) {
+      state.myMeds = state.myMeds.filter((m) => m.id !== medId);
+      saveMyMeds();
+      renderMyMeds();
+      tickTimersAndAlarms();
+      showToast('Removed medication from timers.', 'info');
+    }
+
+    function clearAllMedications() {
+      if (!state.myMeds.length) return;
+      state.myMeds = [];
+      saveMyMeds();
+      renderMyMeds();
+      tickTimersAndAlarms();
+      showToast('Cleared all active medicine timers.', 'info');
+    }
+
+    function formatCountdown(remainingMs) {
+      const totalSecs = Math.max(0, Math.floor(remainingMs / 1000));
+      const hrs = Math.floor(totalSecs / 3600);
+      const mins = Math.floor((totalSecs % 3600) / 60);
+      const secs = totalSecs % 60;
+      const pad = (n) => String(n).padStart(2, '0');
+      return `${pad(hrs)}:${pad(mins)}:${pad(secs)}`;
+    }
+
+    function formatClockTime(ms) {
+      if (!ms) return 'Not taken yet';
+      return new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    }
+
+    function toDatetimeLocalValue(ms) {
+      const d = new Date(ms || Date.now());
+      const off = d.getTimezoneOffset();
+      const local = new Date(d.getTime() - off * 60000);
+      return local.toISOString().slice(0, 16);
+    }
+
+    function openEditTimeModal(medId, referenceMs = null) {
+      const med = state.myMeds.find((m) => m.id === medId);
+      if (!med || !els.editTimeModal) return;
+      state.editingMedId = medId;
+      if (els.editTimeMedSubtitle) {
+        els.editTimeMedSubtitle.textContent = `${med.name} • Every ${med.intervalHours}h`;
+      }
+      if (els.editTakenAtInput) {
+        els.editTakenAtInput.value = toDatetimeLocalValue(referenceMs || med.lastTakenAt || Date.now());
+      }
+      els.editTimeModal.classList.remove('hidden');
+    }
+
+    function closeEditTimeModal() {
+      state.editingMedId = null;
+      if (els.editTimeModal) els.editTimeModal.classList.add('hidden');
+    }
+
+    function renderMyMeds() {
+      updateTimerCounters();
+      if (!els.myMedsContainer) return;
+
+      if (!state.myMeds.length) {
+        els.myMedsContainer.innerHTML = `
+          <div class="lg:col-span-2 rounded-xl border border-dashed border-[#334155] bg-[#0b1120]/60 p-8 text-center space-y-2">
+            <p class="text-sm font-semibold text-slate-200">No medicine timers active yet</p>
+            <p class="text-xs text-slate-400">
+              Add a medicine using the form above, tap <strong class="text-emerald-300">+</strong> on a scanned prescription card, or pick one from <strong class="text-sky-300">Medicine Library</strong>.
+            </p>
+          </div>
+        `;
+        return;
+      }
+
+      const now = Date.now();
+      els.myMedsContainer.innerHTML = state.myMeds.map((med) => {
+        const isRinging = med.status === 'alarm_ringing' || med.status === 'waiting_to_drink';
+        const remaining = med.nextDueAt ? Math.max(0, med.nextDueAt - now) : 0;
+
+        return `
+          <article id="med-card-${escapeHtml(med.id)}" class="rounded-2xl border ${isRinging ? 'border-amber-400 bg-amber-950/20 alarm-ringing-card' : 'border-[#334155] bg-[#1e293b]/70'} p-4 sm:p-5 flex flex-col justify-between gap-4 transition">
+            <div class="space-y-2.5">
+              <div class="flex items-start justify-between gap-2">
+                <div>
+                  <div class="flex items-center gap-2 flex-wrap">
+                    <h3 class="text-base font-bold text-slate-50">${escapeHtml(med.name)}</h3>
+                    <span class="px-2 py-0.5 rounded-full text-[11px] font-bold ${isRinging ? 'bg-amber-400 text-slate-950' : 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'}">
+                      ${isRinging ? 'ALARM RINGING — WAITING FOR YOU' : `Every ${med.intervalHours}h`}
+                    </span>
+                  </div>
+                  <p class="text-xs font-semibold text-emerald-300 mt-1">Tablets: ${escapeHtml(med.tablets)}</p>
+                  <p class="text-xs font-medium text-amber-200 mt-0.5">Note: ${escapeHtml(med.note)}</p>
+                  ${med.description ? `<p class="text-xs text-slate-300 mt-1 leading-relaxed">${escapeHtml(med.description)}</p>` : ''}
+                </div>
+
+                <button
+                  type="button"
+                  data-remove-med-id="${escapeHtml(med.id)}"
+                  title="Remove timer"
+                  class="text-xs text-slate-400 hover:text-rose-300 px-2 py-1 rounded-lg hover:bg-rose-950/40 transition cursor-pointer"
+                >
+                  ✕
+                </button>
+              </div>
+
+              <!-- Timer / Wait State Box -->
+              <div class="rounded-xl bg-[#0b1120]/85 border border-[#334155] p-3 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <span class="block text-[11px] uppercase tracking-wider font-semibold text-slate-400">
+                    ${isRinging ? 'Next Timer Paused Until Taken' : 'Next Dose Countdown'}
+                  </span>
+                  <span id="countdown-${escapeHtml(med.id)}" class="text-xl font-extrabold font-mono ${isRinging ? 'text-amber-300' : 'text-emerald-400'}">
+                    ${isRinging ? 'PAUSED (DRINK NOW)' : formatCountdown(remaining)}
+                  </span>
+                </div>
+                <div class="text-right text-xs text-slate-400">
+                  <div>Last taken: <strong class="text-slate-200">${formatClockTime(med.lastTakenAt)}</strong></div>
+                  <div>Next due: <strong class="text-slate-200">${med.nextDueAt ? formatClockTime(med.nextDueAt) : 'Waiting'}</strong></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Action Buttons -->
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#334155]/70">
+              <div class="flex items-center gap-2 flex-wrap">
+                <button
+                  type="button"
+                  data-finish-med-id="${escapeHtml(med.id)}"
+                  class="px-3.5 py-2 rounded-xl ${isRinging ? 'bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold shadow-md' : 'bg-emerald-600 hover:bg-emerald-500 text-slate-950 font-bold'} text-xs transition cursor-pointer"
+                >
+                  ✓ I Finished Taking It
+                </button>
+
+                <button
+                  type="button"
+                  data-edit-time-med-id="${escapeHtml(med.id)}"
+                  class="px-3 py-2 rounded-xl bg-[#0b1120] hover:bg-slate-800 text-sky-300 text-xs font-semibold border border-sky-500/30 transition cursor-pointer"
+                >
+                  ✎ Edit Time Taken
+                </button>
+              </div>
+
+              <div class="flex items-center gap-2">
+                ${!isRinging ? `
+                  <button
+                    type="button"
+                    data-ring-now-id="${escapeHtml(med.id)}"
+                    class="px-2.5 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 text-[11px] font-semibold border border-amber-500/30 transition cursor-pointer"
+                  >
+                    Ring Alarm
+                  </button>
+                ` : ''}
+
+                <button
+                  type="button"
+                  data-toggle-alarm-id="${escapeHtml(med.id)}"
+                  class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition cursor-pointer ${med.alarmEnabled ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30' : 'bg-slate-800 text-slate-400 border-[#334155]'}"
+                >
+                  ${med.alarmEnabled ? 'Alarm ON' : 'Alarm OFF'}
+                </button>
+              </div>
+            </div>
+          </article>
+        `;
+      }).join('');
+
+      els.myMedsContainer.querySelectorAll('[data-finish-med-id]').forEach((btn) => {
+        btn.addEventListener('click', () => finishTakingDose(btn.getAttribute('data-finish-med-id')));
+      });
+      els.myMedsContainer.querySelectorAll('[data-edit-time-med-id]').forEach((btn) => {
+        btn.addEventListener('click', () => openEditTimeModal(btn.getAttribute('data-edit-time-med-id')));
+      });
+      els.myMedsContainer.querySelectorAll('[data-ring-now-id]').forEach((btn) => {
+        btn.addEventListener('click', () => triggerAlarmNow(btn.getAttribute('data-ring-now-id')));
+      });
+      els.myMedsContainer.querySelectorAll('[data-toggle-alarm-id]').forEach((btn) => {
+        btn.addEventListener('click', () => toggleAlarmEnabled(btn.getAttribute('data-toggle-alarm-id')));
+      });
+      els.myMedsContainer.querySelectorAll('[data-remove-med-id]').forEach((btn) => {
+        btn.addEventListener('click', () => removeMedicationFromTimers(btn.getAttribute('data-remove-med-id')));
+      });
+    }
+
+    function renderIntakeLogs() {
+      if (!els.intakeLogContainer) return;
+      if (!state.intakeLogs.length) {
+        els.intakeLogContainer.innerHTML = `<p class="text-slate-500 italic">No doses logged yet. Click "I Finished Taking It" when you take a medication.</p>`;
+        return;
+      }
+
+      els.intakeLogContainer.innerHTML = state.intakeLogs.slice(0, 8).map((log) => `
+        <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#111827] border border-[#334155] px-3 py-2">
+          <div>
+            <span class="font-bold text-slate-100">${escapeHtml(log.medName)}</span>
+            <span class="text-slate-400 ml-2">Taken at <strong class="text-emerald-300">${new Date(log.takenAt).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</strong></span>
+          </div>
+          <button
+            type="button"
+            data-edit-log-med-id="${escapeHtml(log.medId)}"
+            data-edit-log-taken="${log.takenAt}"
+            class="text-sky-300 hover:text-sky-200 font-semibold underline cursor-pointer"
+          >
+            Edit time
+          </button>
+        </div>
+      `).join('');
+
+      els.intakeLogContainer.querySelectorAll('[data-edit-log-med-id]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const medId = btn.getAttribute('data-edit-log-med-id');
+          const takenMs = Number(btn.getAttribute('data-edit-log-taken')) || Date.now();
+          openEditTimeModal(medId, takenMs);
+        });
+      });
+    }
+
+    function tickTimersAndAlarms() {
+      const now = Date.now();
+      let stateChanged = false;
+      const ringingMeds = [];
+
+      for (const med of state.myMeds) {
+        if (med.status === 'counting_down' && med.nextDueAt && now >= med.nextDueAt) {
+          med.status = med.alarmEnabled ? 'alarm_ringing' : 'waiting_to_drink';
+          med.alarmTriggeredAt = now;
+          med.nextDueAt = null;
+          state.alarmMuted = false;
+          stateChanged = true;
+        }
+
+        if (med.status === 'alarm_ringing' || med.status === 'waiting_to_drink') {
+          ringingMeds.push(med);
+          const cdEl = document.getElementById(`countdown-${med.id}`);
+          if (cdEl) cdEl.textContent = 'PAUSED (DRINK NOW)';
+        } else if (med.nextDueAt) {
+          const cdEl = document.getElementById(`countdown-${med.id}`);
+          if (cdEl) cdEl.textContent = formatCountdown(Math.max(0, med.nextDueAt - now));
+        }
+      }
+
+      if (stateChanged) {
+        saveMyMeds();
+        renderMyMeds();
+      }
+
+      if (ringingMeds.length > 0 && els.globalAlarmBanner) {
+        const primary = ringingMeds[0];
+        els.globalAlarmBanner.classList.remove('hidden');
+        if (els.globalAlarmTitle) {
+          els.globalAlarmTitle.textContent = ringingMeds.length > 1
+            ? `Time to take ${primary.name} (+${ringingMeds.length - 1} more due)!`
+            : `Time to take ${primary.name}!`;
+        }
+        if (els.globalAlarmSubtitle) {
+          els.globalAlarmSubtitle.textContent = `${primary.tablets} • ${primary.note} — Next timer waits until you finish drinking.`;
+        }
+        els.globalAlarmBanner.setAttribute('data-active-med-id', primary.id);
+
+        if (!state.chimeTimerId && !state.alarmMuted) {
+          playAlarmChime();
+          state.chimeTimerId = setInterval(() => {
+            if (!state.alarmMuted) playAlarmChime();
+          }, 6000);
+        }
+      } else if (els.globalAlarmBanner) {
+        els.globalAlarmBanner.classList.add('hidden');
+        if (state.chimeTimerId) {
+          clearInterval(state.chimeTimerId);
+          state.chimeTimerId = null;
+        }
+      }
+    }
+
+    /* ======================================================================= */
+    /* 8. MANUAL ADD AUTOCOMPLETE & CLICKABLE MEDICINE LIBRARY ACCORDION       */
+    /* ======================================================================= */
+    function renderAutocompleteSuggestions(query) {
+      if (!els.medAutocompleteDropdown) return;
+      const q = (query || '').trim().toLowerCase();
+      if (!q) {
+        els.medAutocompleteDropdown.classList.add('hidden');
+        els.medAutocompleteDropdown.innerHTML = '';
+        return;
+      }
+
+      const matches = MEDICINE_DATABASE.filter((item) =>
+        item.generic.toLowerCase().includes(q) ||
+        item.brands.toLowerCase().includes(q) ||
+        item.category.toLowerCase().includes(q)
+      ).slice(0, 6);
+
+      if (!matches.length) {
+        els.medAutocompleteDropdown.classList.add('hidden');
+        els.medAutocompleteDropdown.innerHTML = '';
+        return;
+      }
+
+      els.medAutocompleteDropdown.innerHTML = matches.map((item) => `
+        <button
+          type="button"
+          data-suggest-id="${escapeHtml(item.id)}"
+          class="autocomplete-option-btn w-full text-left px-3.5 py-2.5 hover:bg-emerald-500/15 transition flex items-center justify-between gap-3 cursor-pointer"
+        >
+          <div>
+            <p class="text-sm font-bold text-slate-100">${escapeHtml(item.generic)} <span class="text-xs font-semibold text-emerald-300">${escapeHtml(item.strength)}</span></p>
+            <p class="text-[11px] text-slate-400">Brands: ${escapeHtml(item.brands)} • Every ${item.defaultIntervalHours}h</p>
+          </div>
+          <span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-300 border border-sky-500/30 shrink-0">
+            Fill
+          </span>
+        </button>
+      `).join('');
+
+      els.medAutocompleteDropdown.classList.remove('hidden');
+
+      els.medAutocompleteDropdown.querySelectorAll('.autocomplete-option-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const id = btn.getAttribute('data-suggest-id');
+          const med = MEDICINE_DATABASE.find((m) => m.id === id);
+          if (!med) return;
+
+          if (els.manualMedNameInput) els.manualMedNameInput.value = `${med.generic} ${med.strength}`;
+          if (els.manualMedTabletsInput) els.manualMedTabletsInput.value = med.defaultTablets;
+          if (els.manualMedIntervalSelect) {
+            const opts = Array.from(els.manualMedIntervalSelect.options).map((o) => Number(o.value));
+            if (opts.includes(med.defaultIntervalHours)) {
+              els.manualMedIntervalSelect.value = String(med.defaultIntervalHours);
+            }
+          }
+          if (els.manualMedNoteInput) els.manualMedNoteInput.value = med.defaultNote;
+          if (els.manualMedDescInput) els.manualMedDescInput.value = med.description;
+
+          els.medAutocompleteDropdown.classList.add('hidden');
+        });
+      });
+    }
+
+    function renderCategoryPills() {
+      if (!els.dbCategoryPills) return;
+      const categories = ['All', ...new Set(MEDICINE_DATABASE.map((m) => m.category))];
+      els.dbCategoryPills.innerHTML = categories.map((cat) => {
+        const active = state.selectedDbCategory === cat;
+        return `
+          <button
+            type="button"
+            data-db-cat="${escapeHtml(cat)}"
+            class="db-cat-pill px-3 py-1.5 rounded-full text-xs font-semibold border transition cursor-pointer ${
+              active
+                ? 'bg-sky-500 text-slate-950 border-sky-400 font-bold'
+                : 'bg-[#1e293b] text-slate-300 border-[#334155] hover:bg-slate-700'
+            }"
+          >
+            ${escapeHtml(cat)}
+          </button>
+        `;
+      }).join('');
+
+      els.dbCategoryPills.querySelectorAll('.db-cat-pill').forEach((pill) => {
+        pill.addEventListener('click', () => {
+          state.selectedDbCategory = pill.getAttribute('data-db-cat') || 'All';
+          renderCategoryPills();
+          renderMedicineDatabase();
+        });
+      });
+    }
+
+    function renderMedicineDatabase() {
+      if (!els.dbCardsContainer) return;
+      const q = (state.dbSearchQuery || '').trim().toLowerCase();
+
+      const filtered = MEDICINE_DATABASE.filter((item) => {
+        const catOk = state.selectedDbCategory === 'All' || item.category === state.selectedDbCategory;
+        if (!catOk) return false;
+        if (!q) return true;
+        return (
+          item.generic.toLowerCase().includes(q) ||
+          item.brands.toLowerCase().includes(q) ||
+          item.category.toLowerCase().includes(q) ||
+          item.description.toLowerCase().includes(q) ||
+          item.howItWorks.toLowerCase().includes(q) ||
+          item.examples.toLowerCase().includes(q)
+        );
+      });
+
+      if (els.dbCountBadge) {
+        els.dbCountBadge.textContent = `${filtered.length} of ${MEDICINE_DATABASE.length} Medicines`;
+      }
+
+      if (!filtered.length) {
+        els.dbCardsContainer.innerHTML = `
+          <div class="rounded-xl border border-dashed border-[#334155] bg-[#0b1120]/60 p-8 text-center">
+            <p class="text-sm font-semibold text-slate-200">No medicines match "${escapeHtml(state.dbSearchQuery)}"</p>
+            <p class="text-xs text-slate-400 mt-1">Try searching another generic name, brand name, or condition.</p>
+          </div>
+        `;
+        return;
+      }
+
+      els.dbCardsContainer.innerHTML = filtered.map((item) => {
+        const isOpen = state.expandedDbIds.has(item.id);
+        return `
+          <div class="rounded-2xl border ${isOpen ? 'border-sky-500/50 bg-[#1e293b]/85 accordion-open' : 'border-[#334155] bg-[#1e293b]/55'} overflow-hidden transition">
+            <!-- Clickable Header Row -->
+            <button
+              type="button"
+              data-accordion-id="${escapeHtml(item.id)}"
+              aria-expanded="${isOpen ? 'true' : 'false'}"
+              class="db-accordion-trigger w-full px-4 py-3.5 text-left flex items-center justify-between gap-3 hover:bg-slate-800/60 transition cursor-pointer"
+            >
+              <div class="space-y-0.5">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span class="text-sm sm:text-base font-bold text-slate-50">${escapeHtml(item.generic)}</span>
+                  <span class="text-xs font-bold text-emerald-300">${escapeHtml(item.strength)}</span>
+                  <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/15 text-sky-300 border border-sky-500/30">
+                    ${escapeHtml(item.category)}
+                  </span>
+                </div>
+                <p class="text-xs text-slate-400">
+                  Brands: <span class="text-slate-200 font-medium">${escapeHtml(item.brands)}</span> • Every ${item.defaultIntervalHours} hrs
+                </p>
+              </div>
+
+              <span class="w-8 h-8 rounded-lg bg-[#0b1120] border border-[#334155] text-slate-300 flex items-center justify-center shrink-0">
+                <svg class="w-4 h-4 accordion-chevron" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24" aria-hidden="true">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
+                </svg>
+              </span>
+            </button>
+
+            <!-- Dropdown Details Drawer -->
+            <div class="${isOpen ? 'block' : 'hidden'} px-4 pb-4 pt-2 border-t border-[#334155]/80 bg-[#0b1120]/65 space-y-3 text-xs">
+              <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div class="rounded-xl bg-[#111827] border border-[#334155] p-3 space-y-1">
+                  <p class="font-bold uppercase tracking-wider text-[10px] text-emerald-300">Medicine Details &amp; Schedule</p>
+                  <p class="text-slate-200 leading-relaxed">${escapeHtml(item.description)}</p>
+                  <p class="text-amber-200 font-medium pt-1">Note: ${escapeHtml(item.defaultNote)}</p>
+                  <p class="text-slate-400">Tablets: ${escapeHtml(item.defaultTablets)}</p>
+                </div>
+
+                <div class="rounded-xl bg-[#111827] border border-[#334155] p-3 space-y-1">
+                  <p class="font-bold uppercase tracking-wider text-[10px] text-sky-300">How It Works</p>
+                  <p class="text-slate-200 leading-relaxed">${escapeHtml(item.howItWorks)}</p>
+                </div>
+
+                <div class="rounded-xl bg-[#111827] border border-[#334155] p-3 space-y-1">
+                  <p class="font-bold uppercase tracking-wider text-[10px] text-amber-300">Examples &amp; Dosage Forms</p>
+                  <p class="text-slate-200 leading-relaxed">${escapeHtml(item.examples)}</p>
+                </div>
+              </div>
+
+              <div class="flex items-center justify-end pt-1">
+                <button
+                  type="button"
+                  data-add-db-id="${escapeHtml(item.id)}"
+                  class="add-db-timer-btn inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs transition cursor-pointer"
+                >
+                  <span>+ Add to My Timers</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      els.dbCardsContainer.querySelectorAll('.db-accordion-trigger').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const id = btn.getAttribute('data-accordion-id');
+          if (!id) return;
+          if (state.expandedDbIds.has(id)) {
+            state.expandedDbIds.delete(id);
+          } else {
+            state.expandedDbIds.add(id);
+          }
+          renderMedicineDatabase();
+        });
+      });
+
+      els.dbCardsContainer.querySelectorAll('.add-db-timer-btn').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const id = btn.getAttribute('data-add-db-id');
+          const med = MEDICINE_DATABASE.find((m) => m.id === id);
+          if (!med) return;
+          addMedicationToTimers({
+            name: `${med.generic} ${med.strength}`,
+            tablets: med.defaultTablets,
+            note: med.defaultNote,
+            description: med.description,
+            intervalHours: med.defaultIntervalHours
+          }, { openTimers: true });
+        });
+      });
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    /* ======================================================================= */
+    /* 9. EVENT LISTENERS & INITIALIZATION                                     */
+    /* ======================================================================= */
+    function bindEvents() {
+      if (els.leftNavToggleBtn) els.leftNavToggleBtn.addEventListener('click', openLeftDrawer);
+      if (els.closeLeftNavBtn) els.closeLeftNavBtn.addEventListener('click', closeLeftDrawer);
+      if (els.leftNavBackdrop) els.leftNavBackdrop.addEventListener('click', closeLeftDrawer);
+
+      document.querySelectorAll('.nav-section-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const target = btn.getAttribute('data-nav-target') || 'scanner';
+          switchSection(target);
+        });
+      });
+
+      if (els.toastCloseBtn) els.toastCloseBtn.addEventListener('click', hideToast);
+      window.addEventListener('online', updateNetworkBadge);
+      window.addEventListener('offline', updateNetworkBadge);
+
+      if (els.toggleCameraBtn) els.toggleCameraBtn.addEventListener('click', toggleCamera);
+      if (els.closeCameraBtn) els.closeCameraBtn.addEventListener('click', stopCamera);
+      if (els.capturePhotoBtn) els.capturePhotoBtn.addEventListener('click', captureFromCamera);
+      if (els.scanAnotherBtn) els.scanAnotherBtn.addEventListener('click', clearScannerState);
+      if (els.loadSampleRxBtn) els.loadSampleRxBtn.addEventListener('click', loadSamplePrescription);
+
+      if (els.fileInput) {
+        els.fileInput.addEventListener('change', (e) => {
+          const file = e.target.files && e.target.files[0];
+          if (!file) return;
+          const reader = new FileReader();
+          reader.onload = (ev) => {
+            if (typeof ev.target?.result === 'string') {
+              loadDataUrlAndAutoScan(ev.target.result, file.name);
+            }
+          };
+          reader.readAsDataURL(file);
+        });
+      }
+
+      if (els.viewOriginalBtn) els.viewOriginalBtn.addEventListener('click', () => setPreviewMode('original'));
+      if (els.viewEnhancedBtn) els.viewEnhancedBtn.addEventListener('click', () => setPreviewMode('enhanced'));
+
+      if (els.photoAddAllToTimersBtn) els.photoAddAllToTimersBtn.addEventListener('click', addAllScannedToTimers);
+      if (els.headerAddAllToTimersBtn) els.headerAddAllToTimersBtn.addEventListener('click', addAllScannedToTimers);
+      if (els.goToTimersQuickBtn) els.goToTimersQuickBtn.addEventListener('click', () => switchSection('timers'));
+
+      if (els.toggleManualAddPanelBtn && els.manualAddMedPanel) {
+        els.toggleManualAddPanelBtn.addEventListener('click', () => {
+          els.manualAddMedPanel.classList.remove('hidden');
+          if (els.manualMedNameInput) els.manualMedNameInput.focus();
+        });
+      }
+      if (els.hideManualAddPanelBtn && els.manualAddMedPanel) {
+        els.hideManualAddPanelBtn.addEventListener('click', () => {
+          els.manualAddMedPanel.classList.add('hidden');
+        });
+      }
+
+      if (els.manualMedNameInput) {
+        els.manualMedNameInput.addEventListener('input', (e) => {
+          renderAutocompleteSuggestions(e.target.value);
+        });
+        els.manualMedNameInput.addEventListener('focus', (e) => {
+          renderAutocompleteSuggestions(e.target.value);
+        });
+        document.addEventListener('click', (e) => {
+          if (
+            els.medAutocompleteDropdown &&
+            !els.medAutocompleteDropdown.contains(e.target) &&
+            e.target !== els.manualMedNameInput
+          ) {
+            els.medAutocompleteDropdown.classList.add('hidden');
+          }
+        });
+      }
+
+      if (els.manualTimerForm) {
+        els.manualTimerForm.addEventListener('submit', (e) => {
+          e.preventDefault();
+          const name = (els.manualMedNameInput?.value || '').trim();
+          const tablets = (els.manualMedTabletsInput?.value || '').trim() || '1 tablet per dose';
+          const intervalHours = Number(els.manualMedIntervalSelect?.value) || 8;
+          const note = (els.manualMedNoteInput?.value || '').trim() || `Drink this every ${intervalHours} hours`;
+          const description = (els.manualMedDescInput?.value || '').trim();
+          if (!name) return;
+
+          addMedicationToTimers({ name, tablets, note, description, intervalHours });
+          els.manualTimerForm.reset();
+          if (els.medAutocompleteDropdown) els.medAutocompleteDropdown.classList.add('hidden');
+        });
+      }
+
+      if (els.clearAllMedsBtn) els.clearAllMedsBtn.addEventListener('click', clearAllMedications);
+
+      if (els.globalMuteAlarmBtn) {
+        els.globalMuteAlarmBtn.addEventListener('click', () => {
+          state.alarmMuted = true;
+          showToast('Alarm chime silenced. Timer stays paused until you click "I Finished Taking It".', 'info');
+        });
+      }
+      if (els.globalFinishDrinkingBtn && els.globalAlarmBanner) {
+        els.globalFinishDrinkingBtn.addEventListener('click', () => {
+          const medId = els.globalAlarmBanner.getAttribute('data-active-med-id');
+          if (medId) finishTakingDose(medId);
+        });
+      }
+
+      if (els.closeEditTimeModalBtn) els.closeEditTimeModalBtn.addEventListener('click', closeEditTimeModal);
+      if (els.cancelEditTimeBtn) els.cancelEditTimeBtn.addEventListener('click', closeEditTimeModal);
+
+      document.querySelectorAll('.quick-offset-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const offsetMins = Number(btn.getAttribute('data-offset-mins')) || 0;
+          const targetMs = Date.now() + offsetMins * 60 * 1000;
+          if (els.editTakenAtInput) {
+            els.editTakenAtInput.value = toDatetimeLocalValue(targetMs);
+          }
+        });
+      });
+
+      if (els.saveEditTimeBtn) {
+        els.saveEditTimeBtn.addEventListener('click', () => {
+          if (!state.editingMedId || !els.editTakenAtInput?.value) return;
+          const parsedMs = new Date(els.editTakenAtInput.value).getTime();
+          if (Number.isNaN(parsedMs)) {
+            showToast('Please select a valid date and time.', 'warning');
+            return;
+          }
+          finishTakingDose(state.editingMedId, parsedMs);
+          closeEditTimeModal();
+        });
+      }
+
+      if (els.closeCustomMedModalBtn && els.customMedModal) {
+        els.closeCustomMedModalBtn.addEventListener('click', () => els.customMedModal.classList.add('hidden'));
+      }
+      if (els.cancelCustomMedBtn && els.customMedModal) {
+        els.cancelCustomMedBtn.addEventListener('click', () => els.customMedModal.classList.add('hidden'));
+      }
+      if (els.customMedForm) {
+        els.customMedForm.addEventListener('submit', (e) => {
+          e.preventDefault();
+          const name = (els.customMedName?.value || '').trim();
+          const description = (els.customMedDesc?.value || '').trim();
+          const intervalHours = Number(els.customMedInterval?.value) || 12;
+          if (!name) return;
+          addMedicationToTimers({
+            name,
+            tablets: '1 tablet per dose',
+            note: `Drink this every ${intervalHours} hours`,
+            description,
+            intervalHours
+          });
+          if (els.customMedModal) els.customMedModal.classList.add('hidden');
+          els.customMedForm.reset();
+        });
+      }
+
+      if (els.dbSearchInput) {
+        els.dbSearchInput.addEventListener('input', (e) => {
+          state.dbSearchQuery = e.target.value || '';
+          renderMedicineDatabase();
+        });
+      }
+    }
+
+    function init() {
+      updateNetworkBadge();
+      updateTimerCounters();
+      bindEvents();
+      resetPipelineUI();
+      renderScannedMedications();
+      renderMyMeds();
+      renderIntakeLogs();
+      renderCategoryPills();
+      renderMedicineDatabase();
+      tickTimersAndAlarms();
+      setInterval(tickTimersAndAlarms, 1000);
+    }
+
+    init();
+  </script>
+</body>
+</html>

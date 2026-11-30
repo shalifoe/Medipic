@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { SPEECH_DISCLAIMER, type useSpeech } from '../hooks/useSpeech';
 import type { PreviewMode, ScannedMedication, StepState, ToastState } from '../types';
 import {
   buildEnhancedOcrCanvas,
@@ -23,6 +24,7 @@ interface ScannerViewProps {
   onShowToast: (message: string, type?: ToastState['type']) => void;
   onHideToast: () => void;
   onOpenTimers: () => void;
+  speech: ReturnType<typeof useSpeech>;
 }
 
 interface PipelineStepInfo {
@@ -49,12 +51,34 @@ const DEFAULT_STEPS: [PipelineStepInfo, PipelineStepInfo, PipelineStepInfo] = [
   },
 ];
 
+function buildMedSpeechText(med: ScannedMedication): string {
+  const parts = [
+    med.name,
+    `Tablets: ${med.tablets}.`,
+    `Note: ${med.note}.`,
+    med.description ? `Description: ${med.description}.` : '',
+    SPEECH_DISCLAIMER,
+  ].filter(Boolean);
+  return parts.join(' ');
+}
+
+function buildAllMedsSpeechText(meds: ScannedMedication[]): string {
+  if (!meds.length) return '';
+  const intro = `Found ${meds.length} medicine${meds.length > 1 ? 's' : ''} in prescription.`;
+  const items = meds.map((m, i) => {
+    const desc = m.description ? ` Description: ${m.description}.` : '';
+    return `Medicine ${i + 1}: ${m.name}. Tablets: ${m.tablets}. Note: ${m.note}.${desc}`;
+  });
+  return [intro, ...items, SPEECH_DISCLAIMER].join(' ');
+}
+
 export const ScannerView: React.FC<ScannerViewProps> = ({
   activeTimerCount,
   onAddMedication,
   onShowToast,
   onHideToast,
   onOpenTimers,
+  speech,
 }) => {
   const [imageLoaded, setImageLoaded] = useState(false);
   const [photoDataUrl, setPhotoDataUrl] = useState<string | null>(null);
@@ -135,6 +159,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
     enhCanvas: HTMLCanvasElement,
     sourceLabel: string
   ) => {
+    speech.stop();
     setIsScanning(true);
     setScanningOverlayText('Enhancing photo & reading prescription...');
     setOverallBadge({ text: 'Auto-Scanning...', tone: 'scanning' });
@@ -225,6 +250,9 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
         `Found ${rawMeds.length} medication(s) in "${sourceLabel}". Tap + on any card or "Add all to timers".`,
         'success'
       );
+      if (speech.supported && speech.autoRead) {
+        speech.speak(buildAllMedsSpeechText(rawMeds), 'scan-all');
+      }
     } else {
       updateStep(2, {
         status: 'warn',
@@ -348,6 +376,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
   };
 
   const handleClearScanner = () => {
+    speech.stop();
     stopCamera();
     setImageLoaded(false);
     setPhotoDataUrl(null);
@@ -536,7 +565,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
                   onClick={handleCapturePhoto}
                   className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm transition cursor-pointer"
                 >
-                  Capture &amp; Auto-Read
+                  Capture & Auto-Read
                 </button>
                 <button
                   type="button"
@@ -720,7 +749,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
 
           <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400 pt-1">
             <span>
-              Medical Safety Notice: Always verify tablet counts &amp; instructions with a licensed
+              Medical Safety Notice: Always verify tablet counts & instructions with a licensed
               pharmacist.
             </span>
             {engineUsedLabel && (
@@ -750,6 +779,18 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
+            {speech.supported && scannedMedications.length > 0 && (
+              <button
+                type="button"
+                onClick={() =>
+                  speech.speak(buildAllMedsSpeechText(scannedMedications), 'scan-all')
+                }
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 text-xs font-bold border border-sky-500/30 transition cursor-pointer"
+              >
+                <span>{speech.activeId === 'scan-all' ? 'Stop Reading' : 'Read All Results'}</span>
+              </button>
+            )}
+
             {scannedMedications.length > 0 && (
               <button
                 type="button"
@@ -795,55 +836,71 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
               </p>
             </div>
           ) : (
-            scannedMedications.map((med) => (
-              <article
-                key={med.id}
-                className="rounded-2xl border border-[#334155] bg-[#1e293b]/75 p-4 flex flex-col justify-between gap-4 shadow-sm hover:border-emerald-500/40 transition"
-              >
-                <div className="space-y-2.5">
-                  <div className="flex items-start justify-between gap-2">
-                    <h3 className="text-base font-bold text-slate-50 leading-snug">{med.name}</h3>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onAddMedication(
-                          {
-                            name: med.name,
-                            tablets: med.tablets,
-                            note: med.note,
-                            description: med.description,
-                            intervalHours: med.intervalHours,
-                          },
-                          { openTimers: false }
-                        )
-                      }
-                      title={`Add ${med.name} to timers`}
-                      aria-label={`Add ${med.name} to timers`}
-                      className="w-9 h-9 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:bg-emerald-600 text-slate-950 font-extrabold text-xl leading-none flex items-center justify-center shadow-md shrink-0 transition cursor-pointer"
-                    >
-                      +
-                    </button>
-                  </div>
+            scannedMedications.map((med) => {
+              const btnId = `scan-${med.id}`;
+              const isSpeakingThis = speech.activeId === btnId;
 
-                  <div className="text-xs space-y-1.5 bg-[#0b1120]/70 rounded-xl p-3 border border-[#334155]/80">
-                    <p className="text-slate-200">
-                      <span className="text-slate-400 font-semibold">Tablets:</span>
-                      <span className="font-bold text-emerald-300 ml-1">{med.tablets}</span>
-                    </p>
-                    <p className="text-slate-200">
-                      <span className="text-slate-400 font-semibold">Note:</span>
-                      <span className="font-medium text-amber-200 ml-1">{med.note}</span>
-                    </p>
-                    {med.description && (
-                      <p className="text-slate-300 pt-1 border-t border-[#334155]/60 leading-relaxed">
-                        <span className="text-slate-400 font-semibold">Description:</span>
-                        <span className="ml-1">{med.description}</span>
+              return (
+                <article
+                  key={med.id}
+                  className="rounded-2xl border border-[#334155] bg-[#1e293b]/75 p-4 flex flex-col justify-between gap-4 shadow-sm hover:border-emerald-500/40 transition"
+                >
+                  <div className="space-y-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <h3 className="text-base font-bold text-slate-50 leading-snug">{med.name}</h3>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {speech.supported && (
+                          <button
+                            type="button"
+                            onClick={() => speech.speak(buildMedSpeechText(med), btnId)}
+                            className="px-2.5 py-1.5 rounded-xl bg-[#0b1120] hover:bg-slate-800 text-sky-300 text-xs font-semibold border border-[#334155] transition cursor-pointer"
+                          >
+                            {isSpeakingThis ? 'Stop' : 'Listen'}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onAddMedication(
+                              {
+                                name: med.name,
+                                tablets: med.tablets,
+                                note: med.note,
+                                description: med.description,
+                                intervalHours: med.intervalHours,
+                              },
+                              { openTimers: false }
+                            )
+                          }
+                          title={`Add ${med.name} to timers`}
+                          aria-label={`Add ${med.name} to timers`}
+                          className="w-9 h-9 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:bg-emerald-600 text-slate-950 font-extrabold text-xl leading-none flex items-center justify-center shadow-md shrink-0 transition cursor-pointer"
+                        >
+                          +
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="text-xs space-y-1.5 bg-[#0b1120]/70 rounded-xl p-3 border border-[#334155]/80">
+                      <p className="text-slate-200">
+                        <span className="text-slate-400 font-semibold">Tablets:</span>
+                        <span className="font-bold text-emerald-300 ml-1">{med.tablets}</span>
                       </p>
-                    )}
+                      <p className="text-slate-200">
+                        <span className="text-slate-400 font-semibold">Note:</span>
+                        <span className="font-medium text-amber-200 ml-1">{med.note}</span>
+                      </p>
+                      {med.description && (
+                        <p className="text-slate-300 pt-1 border-t border-[#334155]/60 leading-relaxed">
+                          <span className="text-slate-400 font-semibold">Description:</span>
+                          <span className="ml-1">{med.description}</span>
+                        </p>
+                      )}
+                    </div>
                   </div>
-                </div>
-              </article>
-            ))
+                </article>
+              );
+            })
           )}
         </div>
       </section>
