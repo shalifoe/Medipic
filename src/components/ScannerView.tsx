@@ -1,6 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { MEDICINE_DATABASE } from '../data/medicines';
 import { SPEECH_DISCLAIMER, type useSpeech } from '../hooks/useSpeech';
-import type { PreviewMode, ScannedMedication, StepState, ToastState } from '../types';
+import type {
+  MedicineDbItem,
+  PreviewMode,
+  ScannedMedication,
+  StepState,
+  ToastState,
+} from '../types';
 import {
   buildEnhancedOcrCanvas,
   generateSamplePrescriptionDataUrl,
@@ -8,6 +15,102 @@ import {
   readWithOfflineTesseract,
   scanWithServerGemini,
 } from '../utils/prescriptionUtils';
+
+export type CautionTier = 'Routine' | 'Needs Caution' | 'Higher Concern';
+
+interface CautionMeta {
+  tier: CautionTier;
+  badgeClass: string;
+  guidance: string;
+}
+
+function classifyCaution(
+  genericOrName: string,
+  category: string,
+  note: string
+): CautionMeta {
+  const nameLower = genericOrName.toLowerCase();
+  const categoryLower = category.toLowerCase();
+  const noteLower = note.toLowerCase();
+
+  if (
+    nameLower.includes('tramadol') ||
+    nameLower.includes('celecoxib') ||
+    nameLower.includes('mefenamic') ||
+    nameLower.includes('ketorolac') ||
+    nameLower.includes('diclofenac') ||
+    nameLower.includes('warfarin') ||
+    nameLower.includes('digoxin') ||
+    (noteLower.includes('caution') && categoryLower.includes('pain'))
+  ) {
+    return {
+      tier: 'Higher Concern',
+      badgeClass: 'bg-rose-500/15 text-rose-300 border-rose-500/40',
+      guidance:
+        'Higher Concern reference tier: requires extra care in older adults (GI, kidney, bleeding, or sedation risks). Verify with a doctor or pharmacist.',
+    };
+  }
+
+  if (
+    categoryLower.includes('antibiotic') ||
+    categoryLower.includes('pain') ||
+    categoryLower.includes('fever') ||
+    categoryLower.includes('allergy') ||
+    categoryLower.includes('respiratory') ||
+    categoryLower.includes('stomach') ||
+    nameLower.includes('amoxicillin') ||
+    nameLower.includes('cefuroxime') ||
+    nameLower.includes('azithromycin') ||
+    nameLower.includes('ciprofloxacin') ||
+    nameLower.includes('ibuprofen') ||
+    nameLower.includes('mefenamic') ||
+    nameLower.includes('omeprazole') ||
+    nameLower.includes('losartan') ||
+    nameLower.includes('amlodipine') ||
+    nameLower.includes('metformin') ||
+    nameLower.includes('atorvastatin') ||
+    nameLower.includes('simvastatin') ||
+    nameLower.includes('divalproex') ||
+    nameLower.includes('aripiprazole') ||
+    noteLower.includes('meal') ||
+    noteLower.includes('food') ||
+    noteLower.includes('course') ||
+    noteLower.includes('finish')
+  ) {
+    return {
+      tier: 'Needs Caution',
+      badgeClass: 'bg-amber-500/15 text-amber-300 border-amber-500/40',
+      guidance:
+        'Needs Caution reference tier: pay close attention to timing, food/stomach instructions, or full course rules, and confirm with a pharmacist.',
+    };
+  }
+
+  return {
+    tier: 'Routine',
+    badgeClass: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40',
+    guidance:
+      'Routine reference tier: standard educational reference entry; still follow your healthcare provider’s prescription instructions.',
+  };
+}
+
+function getScannedCautionMeta(med: ScannedMedication): CautionMeta {
+  const medLower = `${med.name} ${med.description ?? ''}`.toLowerCase();
+  const matchedDbItem: MedicineDbItem | undefined = MEDICINE_DATABASE.find((dbItem) => {
+    const generic = dbItem.generic.toLowerCase();
+    const firstWord = generic.split(/\s+/)[0];
+    return medLower.includes(generic) || (firstWord.length >= 4 && medLower.includes(firstWord));
+  });
+
+  if (matchedDbItem) {
+    return classifyCaution(
+      `${matchedDbItem.generic} ${med.name}`,
+      matchedDbItem.category,
+      `${matchedDbItem.defaultNote} ${med.note}`
+    );
+  }
+
+  return classifyCaution(med.name, '', `${med.note} ${med.description ?? ''}`);
+}
 
 interface ScannerViewProps {
   activeTimerCount: number;
@@ -47,16 +150,19 @@ const DEFAULT_STEPS: [PipelineStepInfo, PipelineStepInfo, PipelineStepInfo] = [
   {
     status: 'pending',
     title: 'Medicines Listed Below Photo',
-    desc: 'Shows Name, How Many Tablets, Note & Description with + timer buttons',
+    desc: 'Shows Name, Reference Tier, Tablets, Note & Description with + timer buttons',
   },
 ];
 
 function buildMedSpeechText(med: ScannedMedication): string {
+  const caution = getScannedCautionMeta(med);
   const parts = [
     med.name,
+    `Reference screening tier: ${caution.tier}.`,
     `Tablets: ${med.tablets}.`,
     `Note: ${med.note}.`,
     med.description ? `Description: ${med.description}.` : '',
+    caution.guidance,
     SPEECH_DISCLAIMER,
   ].filter(Boolean);
   return parts.join(' ');
@@ -66,8 +172,9 @@ function buildAllMedsSpeechText(meds: ScannedMedication[]): string {
   if (!meds.length) return '';
   const intro = `Found ${meds.length} medicine${meds.length > 1 ? 's' : ''} in prescription.`;
   const items = meds.map((m, i) => {
+    const caution = getScannedCautionMeta(m);
     const desc = m.description ? ` Description: ${m.description}.` : '';
-    return `Medicine ${i + 1}: ${m.name}. Tablets: ${m.tablets}. Note: ${m.note}.${desc}`;
+    return `Medicine ${i + 1}: ${m.name}. Tier: ${caution.tier}. Tablets: ${m.tablets}. Note: ${m.note}.${desc}`;
   });
   return [intro, ...items, SPEECH_DISCLAIMER].join(' ');
 }
@@ -774,7 +881,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
             <p className="text-xs text-slate-400 mt-1">
               Tap the <strong className="text-emerald-300">+</strong> button on any medicine to add
               it to your timers, or tap <strong className="text-emerald-300">Add all to timers</strong>{' '}
-              on the top-right.
+              on the top-right. Tiers are non-diagnostic reference labels only.
             </p>
           </div>
 
@@ -839,6 +946,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
             scannedMedications.map((med) => {
               const btnId = `scan-${med.id}`;
               const isSpeakingThis = speech.activeId === btnId;
+              const caution = getScannedCautionMeta(med);
 
               return (
                 <article
@@ -847,7 +955,16 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
                 >
                   <div className="space-y-2.5">
                     <div className="flex items-start justify-between gap-2">
-                      <h3 className="text-base font-bold text-slate-50 leading-snug">{med.name}</h3>
+                      <div className="space-y-1.5">
+                        <h3 className="text-base font-bold text-slate-50 leading-snug">
+                          {med.name}
+                        </h3>
+                        <span
+                          className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold border ${caution.badgeClass}`}
+                        >
+                          {caution.tier}
+                        </span>
+                      </div>
                       <div className="flex items-center gap-1.5 shrink-0">
                         {speech.supported && (
                           <button
@@ -896,6 +1013,9 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
                           <span className="ml-1">{med.description}</span>
                         </p>
                       )}
+                      <p className="text-slate-400 pt-1 border-t border-[#334155]/60 leading-relaxed text-[11px]">
+                        {caution.guidance}
+                      </p>
                     </div>
                   </div>
                 </article>
