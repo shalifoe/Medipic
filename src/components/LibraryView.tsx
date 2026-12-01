@@ -3,6 +3,70 @@ import { MEDICINE_DATABASE } from '../data/medicines';
 import { SPEECH_DISCLAIMER, useSpeech } from '../hooks/useSpeech';
 import type { MedicineDbItem } from '../types';
 
+export type CautionTier = 'Routine' | 'Needs Caution' | 'Higher Concern';
+
+interface CautionMeta {
+  tier: CautionTier;
+  badgeClass: string;
+  guidance: string;
+}
+
+export function getCautionMeta(item: MedicineDbItem): CautionMeta {
+  const genericLower = item.generic.toLowerCase();
+  const categoryLower = item.category.toLowerCase();
+  const noteLower = item.defaultNote.toLowerCase();
+
+  // Higher Concern: higher-risk classes (e.g., opioids/tramadol, strong NSAIDs/COX-2,
+  // certain antibiotics/antipsychotics/anticonvulsants when flagged)
+  if (
+    genericLower.includes('tramadol') ||
+    genericLower.includes('celecoxib') ||
+    genericLower.includes('mefenamic') ||
+    genericLower.includes('ketorolac') ||
+    genericLower.includes('diclofenac') ||
+    genericLower.includes('warfarin') ||
+    genericLower.includes('digoxin') ||
+    noteLower.includes('high') ||
+    noteLower.includes('caution') && categoryLower.includes('pain')
+  ) {
+    return {
+      tier: 'Higher Concern',
+      badgeClass: 'bg-rose-500/15 text-rose-300 border-rose-500/40',
+      guidance:
+        'Higher Concern reference tier: requires extra care in older adults (GI, kidney, bleeding, or sedation risks). Verify with a doctor or pharmacist.',
+    };
+  }
+
+  // Needs Caution: antibiotics, NSAIDs/fever meds, allergy/respiratory/GI meds with special rules
+  if (
+    categoryLower.includes('antibiotic') ||
+    categoryLower.includes('pain') ||
+    categoryLower.includes('fever') ||
+    categoryLower.includes('allergy') ||
+    categoryLower.includes('respiratory') ||
+    categoryLower.includes('stomach') ||
+    noteLower.includes('meal') ||
+    noteLower.includes('food') ||
+    noteLower.includes('course') ||
+    noteLower.includes('finish')
+  ) {
+    return {
+      tier: 'Needs Caution',
+      badgeClass: 'bg-amber-500/15 text-amber-300 border-amber-500/40',
+      guidance:
+        'Needs Caution reference tier: pay close attention to timing, food/stomach instructions, or full course rules, and confirm with a pharmacist.',
+    };
+  }
+
+  // Routine: general maintenance/vitamins/standard reference items
+  return {
+    tier: 'Routine',
+    badgeClass: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40',
+    guidance:
+      'Routine reference tier: standard educational reference entry; still follow your healthcare provider’s prescription instructions.',
+  };
+}
+
 interface LibraryViewProps {
   onAddToTimers: (medInput: {
     name: string;
@@ -15,21 +79,32 @@ interface LibraryViewProps {
 }
 
 function buildLibraryItemSpeechText(item: MedicineDbItem): string {
+  const caution = getCautionMeta(item);
   return [
     `${item.generic} ${item.strength}.`,
     `Category: ${item.category}.`,
+    `Safety screening tier: ${caution.tier}.`,
     `Brands: ${item.brands}.`,
     `Schedule note: ${item.defaultNote}. Tablets: ${item.defaultTablets}.`,
     `Description: ${item.description}.`,
     `How it works: ${item.howItWorks}.`,
     `Examples and dosage forms: ${item.examples}.`,
+    caution.guidance,
     SPEECH_DISCLAIMER,
   ].join(' ');
 }
 
+const TIER_FILTERS: Array<'All' | CautionTier> = [
+  'All',
+  'Routine',
+  'Needs Caution',
+  'Higher Concern',
+];
+
 export const LibraryView: React.FC<LibraryViewProps> = ({ onAddToTimers, speech }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
+  const [selectedTier, setSelectedTier] = useState<'All' | CautionTier>('All');
   const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
 
   const categories = useMemo(
@@ -42,17 +117,23 @@ export const LibraryView: React.FC<LibraryViewProps> = ({ onAddToTimers, speech 
     return MEDICINE_DATABASE.filter((item) => {
       const catOk = selectedCategory === 'All' || item.category === selectedCategory;
       if (!catOk) return false;
+
+      const tierOk = selectedTier === 'All' || getCautionMeta(item).tier === selectedTier;
+      if (!tierOk) return false;
+
       if (!q) return true;
+      const tierText = getCautionMeta(item).tier.toLowerCase();
       return (
         item.generic.toLowerCase().includes(q) ||
         item.brands.toLowerCase().includes(q) ||
         item.category.toLowerCase().includes(q) ||
+        tierText.includes(q) ||
         item.description.toLowerCase().includes(q) ||
         item.howItWorks.toLowerCase().includes(q) ||
         item.examples.toLowerCase().includes(q)
       );
     });
-  }, [searchQuery, selectedCategory]);
+  }, [searchQuery, selectedCategory, selectedTier]);
 
   const toggleExpand = (item: MedicineDbItem) => {
     const btnId = `lib-${item.id}`;
@@ -88,7 +169,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({ onAddToTimers, speech 
             </div>
             <p className="text-xs text-slate-400 mt-1">
               Click any medicine below to expand a dropdown with full details, how it works inside
-              your body, and real-world brand & dosage examples.
+              your body, real-world brand & dosage examples, and non-diagnostic reference tiers.
             </p>
           </div>
         </div>
@@ -139,16 +220,39 @@ export const LibraryView: React.FC<LibraryViewProps> = ({ onAddToTimers, speech 
               );
             })}
           </div>
+
+          <div className="flex flex-wrap items-center gap-2 pt-0.5">
+            <span className="text-[11px] font-semibold text-slate-400 mr-1">
+              Reference Tier:
+            </span>
+            {TIER_FILTERS.map((tier) => {
+              const active = selectedTier === tier;
+              return (
+                <button
+                  key={tier}
+                  type="button"
+                  onClick={() => setSelectedTier(tier)}
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition cursor-pointer ${
+                    active
+                      ? 'bg-slate-100 text-slate-950 border-white font-bold'
+                      : 'bg-[#0b1120] text-slate-300 border-[#334155] hover:bg-slate-800'
+                  }`}
+                >
+                  {tier}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         <div className="space-y-2.5">
           {filtered.length === 0 ? (
             <div className="rounded-xl border border-dashed border-[#334155] bg-[#0b1120]/60 p-8 text-center">
               <p className="text-sm font-semibold text-slate-200">
-                No medicines match "{searchQuery}"
+                No medicines match your current filter
               </p>
               <p className="text-xs text-slate-400 mt-1">
-                Try searching another generic name, brand name, or condition.
+                Try clearing search text or switching back to "All".
               </p>
             </div>
           ) : (
@@ -156,6 +260,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({ onAddToTimers, speech 
               const isOpen = expandedIds.has(item.id);
               const btnId = `lib-${item.id}`;
               const isSpeakingThis = speech.activeId === btnId;
+              const caution = getCautionMeta(item);
 
               return (
                 <div
@@ -180,6 +285,11 @@ export const LibraryView: React.FC<LibraryViewProps> = ({ onAddToTimers, speech 
                         <span className="text-xs font-bold text-emerald-300">{item.strength}</span>
                         <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/15 text-sky-300 border border-sky-500/30">
                           {item.category}
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${caution.badgeClass}`}
+                        >
+                          {caution.tier}
                         </span>
                       </div>
                       <p className="text-xs text-slate-400">
@@ -211,6 +321,17 @@ export const LibraryView: React.FC<LibraryViewProps> = ({ onAddToTimers, speech 
 
                   {isOpen && (
                     <div className="px-4 pb-4 pt-2 border-t border-[#334155]/80 bg-[#0b1120]/65 space-y-3 text-xs">
+                      <div className="rounded-xl bg-[#111827] border border-[#334155] p-3 flex flex-wrap items-center justify-between gap-2">
+                        <div className="space-y-0.5">
+                          <span
+                            className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold border ${caution.badgeClass}`}
+                          >
+                            {caution.tier}
+                          </span>
+                          <p className="text-slate-300 leading-relaxed pt-1">{caution.guidance}</p>
+                        </div>
+                      </div>
+
                       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                         <div className="rounded-xl bg-[#111827] border border-[#334155] p-3 space-y-1">
                           <p className="font-bold uppercase tracking-wider text-[10px] text-emerald-300">
