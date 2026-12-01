@@ -24,6 +24,12 @@ interface CautionMeta {
   guidance: string;
 }
 
+function normalizeScannedNameForMatching(name: string): string {
+  return name
+    .replace(/\bdeppake\b|\bdepakote\b|\bdepakene\b/gi, 'Divalproex')
+    .trim();
+}
+
 function classifyCaution(
   genericOrName: string,
   category: string,
@@ -94,7 +100,8 @@ function classifyCaution(
 }
 
 function getScannedCautionMeta(med: ScannedMedication): CautionMeta {
-  const medLower = `${med.name} ${med.description ?? ''}`.toLowerCase();
+  const normalizedName = normalizeScannedNameForMatching(med.name);
+  const medLower = `${normalizedName} ${med.description ?? ''}`.toLowerCase();
   const matchedDbItem: MedicineDbItem | undefined = MEDICINE_DATABASE.find((dbItem) => {
     const generic = dbItem.generic.toLowerCase();
     const firstWord = generic.split(/\s+/)[0];
@@ -103,13 +110,13 @@ function getScannedCautionMeta(med: ScannedMedication): CautionMeta {
 
   if (matchedDbItem) {
     return classifyCaution(
-      `${matchedDbItem.generic} ${med.name}`,
+      `${matchedDbItem.generic} ${normalizedName}`,
       matchedDbItem.category,
       `${matchedDbItem.defaultNote} ${med.note}`
     );
   }
 
-  return classifyCaution(med.name, '', `${med.note} ${med.description ?? ''}`);
+  return classifyCaution(normalizedName, '', `${med.note} ${med.description ?? ''}`);
 }
 
 interface ScannerViewProps {
@@ -155,9 +162,10 @@ const DEFAULT_STEPS: [PipelineStepInfo, PipelineStepInfo, PipelineStepInfo] = [
 ];
 
 function buildMedSpeechText(med: ScannedMedication): string {
+  const displayName = normalizeScannedNameForMatching(med.name);
   const caution = getScannedCautionMeta(med);
   const parts = [
-    med.name,
+    displayName,
     `Reference screening tier: ${caution.tier}.`,
     `Tablets: ${med.tablets}.`,
     `Note: ${med.note}.`,
@@ -172,9 +180,10 @@ function buildAllMedsSpeechText(meds: ScannedMedication[]): string {
   if (!meds.length) return '';
   const intro = `Found ${meds.length} medicine${meds.length > 1 ? 's' : ''} in prescription.`;
   const items = meds.map((m, i) => {
+    const displayName = normalizeScannedNameForMatching(m.name);
     const caution = getScannedCautionMeta(m);
     const desc = m.description ? ` Description: ${m.description}.` : '';
-    return `Medicine ${i + 1}: ${m.name}. Tier: ${caution.tier}. Tablets: ${m.tablets}. Note: ${m.note}.${desc}`;
+    return `Medicine ${i + 1}: ${displayName}. Tier: ${caution.tier}. Tablets: ${m.tablets}. Note: ${m.note}.${desc}`;
   });
   return [intro, ...items, SPEECH_DISCLAIMER].join(' ');
 }
@@ -510,9 +519,10 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
   const handleAddAllToTimers = () => {
     if (!scannedMedications.length) return;
     for (const m of scannedMedications) {
+      const displayName = normalizeScannedNameForMatching(m.name);
       onAddMedication(
         {
-          name: m.name,
+          name: displayName,
           tablets: m.tablets,
           note: m.note,
           description: m.description,
@@ -946,6 +956,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
             scannedMedications.map((med) => {
               const btnId = `scan-${med.id}`;
               const isSpeakingThis = speech.activeId === btnId;
+              const displayName = normalizeScannedNameForMatching(med.name);
               const caution = getScannedCautionMeta(med);
 
               return (
@@ -957,7 +968,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
                     <div className="flex items-start justify-between gap-2">
                       <div className="space-y-1.5">
                         <h3 className="text-base font-bold text-slate-50 leading-snug">
-                          {med.name}
+                          {displayName}
                         </h3>
                         <span
                           className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold border ${caution.badgeClass}`}
@@ -980,7 +991,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
                           onClick={() =>
                             onAddMedication(
                               {
-                                name: med.name,
+                                name: displayName,
                                 tablets: med.tablets,
                                 note: med.note,
                                 description: med.description,
@@ -989,8 +1000,8 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
                               { openTimers: false }
                             )
                           }
-                          title={`Add ${med.name} to timers`}
-                          aria-label={`Add ${med.name} to timers`}
+                          title={`Add ${displayName} to timers`}
+                          aria-label={`Add ${displayName} to timers`}
                           className="w-9 h-9 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:bg-emerald-600 text-slate-950 font-extrabold text-xl leading-none flex items-center justify-center shadow-md shrink-0 transition cursor-pointer"
                         >
                           +
